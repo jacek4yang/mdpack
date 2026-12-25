@@ -234,7 +234,11 @@ fn convert_inner<W: Write + std::io::Seek>(
     let pictures = parts.media.pictures.len();
     let w = package.finish(package::Parts {
         info: &info,
-        section: page::section_xml(&cfg),
+        section: if parts.front_section {
+            page::section(&cfg, page::Numbers::Restart)
+        } else {
+            page::section_xml(&cfg)
+        },
         styles: styles::styles_xml(&cfg),
         settings: styles::settings_xml(&cfg, parts.has_toc),
         font_table: styles::font_table_xml(&cfg),
@@ -274,4 +278,83 @@ fn mapped_xml<W: Write + std::io::Seek>(
 pub fn convert_to_vec(source: &str, base_dir: &Path, cfg: Config, diag: &mut Diagnostics) -> Result<Vec<u8>> {
     let w = std::io::Cursor::new(Vec::new());
     Ok(convert(source, base_dir, cfg, None, w, diag)?.0.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::HeadingNumbering;
+    use std::io::Read;
+
+    fn document(md: &str, cfg: Config) -> String {
+        let mut diag = Diagnostics::default();
+        let bytes = convert_to_vec(md, Path::new("."), cfg, &mut diag).unwrap();
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let mut xml = String::new();
+        zip.by_name("word/document.xml").unwrap().read_to_string(&mut xml).unwrap();
+        roxmltree::Document::parse(&xml).unwrap();
+        xml
+    }
+
+    /// The `w:pPr` of the first body paragraph (outside the contents) whose text is `text`.
+    fn props(xml: &str, text: &str) -> String {
+        let doc = roxmltree::Document::parse(xml).unwrap();
+        let w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        let in_toc = |n: roxmltree::Node<'_, '_>| {
+            n.ancestors().any(|a| a.has_tag_name((w, "sdt")) && !text.contains('录'))
+        };
+        let p = doc
+            .descendants()
+            .filter(|n| n.has_tag_name((w, "p")) && !in_toc(*n))
+            .find(|p| {
+                let t: String =
+                    p.descendants().filter(|n| n.has_tag_name((w, "t"))).filter_map(|n| n.text()).collect();
+                t == text
+            })
+            .unwrap_or_else(|| panic!("{text} missing"));
+        let ppr = p.children().find(|n| n.has_tag_name((w, "pPr"))).unwrap();
+        xml[ppr.range()].to_owned()
+    }
+
+    const THESIS: &str = "---\ntitle: T\n---\n\n# Abstract\n\nx\n\n[TOC]\n\n# 第1章 绪论\n\n## 1.1 背景\n\ny\n\n\
+                          # 参考文献\n\n1. a\n";
+
+    #[test]
+    fn hand_numbered_and_back_matter_headings_keep_only_their_own_numbers() {
+        let mut cfg = Config::default();
+        cfg.heading.numbering = HeadingNumbering::Chapter;
+        let xml = document(THESIS, cfg.clone());
+        for heading in ["Abstract", "第1章 绪论", "1.1 背景", "参考文献"] {
+            assert!(props(&xml, heading).contains("<w:numId w:val=\"0\"/>"), "{heading}");
+        }
+        let xml = document("# 引言\n\n## 背景\n\n# 致谢\n", cfg);
+        assert!(!props(&xml, "背景").contains("numId"));
+        assert!(props(&xml, "致谢").contains("<w:numId w:val=\"0\"/>"));
+        // The cached contents show the numbers Word will show.
+        let xml = document("[TOC]\n\n# 引言\n\n## 背景\n\n# 方法\n", {
+            let mut cfg = Config::default();
+            cfg.heading.numbering = HeadingNumbering::Decimal;
+            cfg
+        });
+        assert!(xml.contains("<w:t xml:space=\"preserve\">1.1 </w:t><w:t>背景</w:t>"), "{xml}");
+    }
+
+    #[test]
+    fn front_matter_gets_roman_numbers_and_the_contents_a_page_of_their_own() {
+        let mut cfg = Config::default();
+        cfg.heading.break_before_h1 = true;
+        cfg.toc.new_page = true;
+        cfg.page.roman_front_matter = true;
+        let xml = document(THESIS, cfg.clone());
+        assert!(props(&xml, "目　录").contains("<w:pageBreakBefore/>"));
+        assert_eq!(xml.matches("lowerRoman").count(), 1);
+        assert!(xml.rfind("<w:sectPr>").is_some_and(|i| xml[i..].contains("w:start=\"1\"")));
+        // The first chapter must not add an empty page after the section break.
+        assert!(props(&xml, "第1章 绪论").contains("<w:pageBreakBefore w:val=\"0\"/>"));
+        assert!(!props(&xml, "参考文献").contains("w:val=\"0\"/>"));
+        cfg.page.roman_front_matter = false;
+        let xml = document(THESIS, cfg);
+        assert!(!xml.contains("pgNumType"));
+        assert!(props(&xml, "第1章 绪论").contains("<w:pageBreakBefore/>"));
+    }
 }

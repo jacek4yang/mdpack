@@ -69,6 +69,9 @@ pub struct Page {
     /// Templates: `{title}`, `{author}`, `{date}`, `{page}`, `{pages}`. Empty for none.
     pub header: String,
     pub footer: String,
+    /// Number the pages up to the end of the table of contents i, ii, iii and
+    /// start the text again at 1.
+    pub roman_front_matter: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -164,6 +167,9 @@ pub struct Sizes {
 pub struct Paragraph {
     /// Multiple of the font's natural line height.
     pub line_spacing: f32,
+    /// Points; a fixed line height such as 20 (固定值 20 磅) instead of `line_spacing`.
+    /// Lines with taller inline formulas still grow. 0 for none.
+    pub line_height: f32,
     /// In characters.
     pub first_line_indent: f32,
     /// Points.
@@ -205,6 +211,8 @@ pub enum HeadingNumbering {
     Decimal,
     /// 一、 （一） 1. （1）
     Chinese,
+    /// 第1章, 1.1, 1.1.1 (Chapter 1, 1.1, 1.1.1 in English documents)
+    Chapter,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -213,6 +221,8 @@ pub struct Toc {
     /// Insert a table of contents even without `[TOC]` in the document.
     pub enabled: bool,
     pub depth: u8,
+    /// Give the table of contents pages of its own.
+    pub new_page: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -374,6 +384,7 @@ impl Default for Page {
             margin_right: 24.5,
             header: String::new(),
             footer: "{page}".into(),
+            roman_front_matter: false,
         }
     }
 }
@@ -415,6 +426,7 @@ impl Default for Paragraph {
     fn default() -> Self {
         Self {
             line_spacing: 1.5,
+            line_height: 0.0,
             first_line_indent: 2.0,
             space_after: 0.0,
             justify: true,
@@ -436,7 +448,7 @@ impl Default for Heading {
 
 impl Default for Toc {
     fn default() -> Self {
-        Self { enabled: false, depth: 3 }
+        Self { enabled: false, depth: 3, new_page: false }
     }
 }
 
@@ -455,13 +467,13 @@ impl Default for TableStyle {
 
 impl Default for Code {
     fn default() -> Self {
-        Self { highlight: true, keep_lines: 6 }
+        Self { highlight: true, keep_lines: 12 }
     }
 }
 
 impl Default for Figure {
     fn default() -> Self {
-        Self { max_width: 0.9, max_height: 0.45, dpi: 96.0, numbering: true }
+        Self { max_width: 0.9, max_height: 0.4, dpi: 96.0, numbering: true }
     }
 }
 
@@ -525,6 +537,9 @@ impl Config {
             within(name, v, 0.0, 100.0)?;
         }
         within("paragraph.line_spacing", self.paragraph.line_spacing, 0.8, 4.0)?;
+        if self.paragraph.line_height != 0.0 {
+            within("paragraph.line_height", self.paragraph.line_height, 6.0, 72.0)?;
+        }
         within("paragraph.first_line_indent", self.paragraph.first_line_indent, 0.0, 10.0)?;
         within("paragraph.space_after", self.paragraph.space_after, 0.0, 72.0)?;
         within("figure.max_width", self.figure.max_width, 0.05, 1.0)?;

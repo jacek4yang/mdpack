@@ -35,8 +35,8 @@ pub fn write_code_block(out: &mut String, text: &str, lang: &str, indent: i32, c
     for (i, line) in text.split('\n').enumerate() {
         let line = line.strip_suffix('\r').unwrap_or(line);
         let last = i + 1 == count;
-        // Longer listings flow across pages but never leave a single line behind.
-        let keep = if count <= cfg.code.keep_lines { !last } else { i == 0 || i + 2 == count };
+        // Longer listings flow across pages but leave at least three lines on either page.
+        let keep = if count <= cfg.code.keep_lines { !last } else { i < 2 || (i + 3 >= count && !last) };
         out.push_str(if keep { &tied } else { &loose });
         match &mut highlighter {
             Some(h) => {
@@ -147,8 +147,9 @@ mod tests {
         assert_eq!(keeps(1), [false]);
         assert_eq!(keeps(3), [true, true, false]);
         let long = keeps(40);
-        assert_eq!(long.iter().filter(|k| **k).count(), 2);
-        assert!(long[0] && long[38] && !long[39]);
+        // Three lines stay together at either end.
+        assert_eq!(long.iter().filter(|k| **k).count(), 4);
+        assert!(long[0] && long[1] && !long[2] && long[37] && long[38] && !long[39]);
     }
 
     #[test]

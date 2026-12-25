@@ -131,6 +131,8 @@ pub struct ParaProps<'a> {
     pub keep_next: bool,
     pub keep_lines: bool,
     pub page_break_before: bool,
+    /// Switch off a page break that the style asks for.
+    pub no_page_break: bool,
     /// `(numId, level)`
     pub number: Option<(u32, u8)>,
     /// `(position, "left"|"center"|"right", "none"|"dot")`
@@ -157,6 +159,7 @@ impl ParaProps<'_> {
             (self.keep_next, "<w:keepNext/>"),
             (self.keep_lines, "<w:keepLines/>"),
             (self.page_break_before, "<w:pageBreakBefore/>"),
+            (self.no_page_break && !self.page_break_before, "<w:pageBreakBefore w:val=\"0\"/>"),
         ] {
             if on {
                 out.push_str(element);

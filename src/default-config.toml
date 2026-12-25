@@ -20,6 +20,7 @@ margin_left = 24.5            # 38 characters per line at 12 pt
 margin_right = 24.5
 header = ""                   # {title} {author} {date} {page} {pages}
 footer = "{page}"
+roman_front_matter = false    # pages up to the table of contents count i, ii, iii; the text restarts at 1
 
 [font]
 body = "宋体"                 # Chinese body text
@@ -46,6 +47,7 @@ footnote = 9
 
 [paragraph]
 line_spacing = 1.5            # multiple of single spacing
+line_height = 0               # points, e.g. 20 for 固定值 20 磅 instead of line_spacing; 0 for none
 first_line_indent = 2         # characters
 space_after = 0               # points
 justify = true
@@ -53,13 +55,14 @@ soft_break = "auto"           # auto | space | line: a single line break in the 
 
 [heading]
 title_from_h1 = true          # a leading, unique `# H1` becomes the document title
-numbering = "none"            # none | decimal (1.1) | chinese (一、)
+numbering = "none"            # none | decimal (1.1) | chinese (一、) | chapter (第1章, 1.1)
 center_h1 = false             # centre first-level headings
 break_before_h1 = false       # start them on a new page
 
 [toc]
 enabled = false               # `[TOC]` in the document always works
 depth = 3
+new_page = false              # give the contents pages of their own
 
 [table]
 width = "auto"                # auto | full
@@ -71,11 +74,11 @@ keep_rows = 4                 # only tables up to this many rows are kept on one
 
 [code]
 highlight = true              # bold keywords plus the code_* colours below
-keep_lines = 6                # only blocks up to this many lines are kept on one page
+keep_lines = 12               # blocks up to this many lines are kept on one page
 
 [figure]
 max_width = 0.9               # fraction of the text width
-max_height = 0.45             # fraction of the text height
+max_height = 0.4              # fraction of the text height; two figures fit on a page
 dpi = 96                      # for images that do not state a resolution
 numbering = true              # 图 1, 图 2 ...
 
