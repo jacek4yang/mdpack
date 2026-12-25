@@ -38,7 +38,8 @@ use crate::docx::{self, SourceGroup};
 
 const DIFF_TIME: Duration = Duration::from_secs(3);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Level {
     /// Informational: nothing lost.
     Info,
@@ -48,7 +49,7 @@ pub enum Level {
     Lossy,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct Finding {
     pub level: Level,
     pub message: String,

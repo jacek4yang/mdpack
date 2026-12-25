@@ -16,11 +16,12 @@ mdpack: make Markdown portable, or typeset it for Word
 USAGE:
     mdpack pack [OPTIONS] <FILE.md>     zip the document with every local file it uses
     mdpack docx [OPTIONS] <FILE.md>     write an editable Word document
-    mdpack unpack [--original] <FILE.docx>  restore a portable Markdown project
-    mdpack strip [OPTIONS] <FILE.docx>     remove embedded source from a copy
+    mdpack unpack [OPTIONS] <FILE.docx> recover the Markdown project from a Word document
+    mdpack inspect [--json] <FILE.docx> show what a Word document holds and what would come back
+    mdpack strip [OPTIONS] <FILE.docx>  remove embedded source from a copy
     mdpack <FILE.md>                    same as `mdpack pack`
 
-Run `mdpack pack --help` or `mdpack docx --help` for the options.
+Run `mdpack <COMMAND> --help` for the options.
 ";
 
 const PACK_USAGE: &str = "\
@@ -72,6 +73,7 @@ enum Command {
     Pack { options: pack::Options, verbose: bool, quiet: bool },
     Docx { options: docx::Options, quiet: bool },
     Unpack(portable::UnpackOptions),
+    Inspect { input: PathBuf, json: bool },
     Strip { input: PathBuf, output: PathBuf, force: bool },
 }
 
@@ -98,6 +100,7 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
         Some("pack") => parse_pack(args.skip(1)),
         Some("unpack") => parse_portable(args.skip(1), false),
         Some("strip") => parse_portable(args.skip(1), true),
+        Some("inspect") => parse_inspect(args.skip(1)),
         Some("help" | "-h" | "--help") => Ok(Command::Print(USAGE)),
         Some("-V" | "--version") => Ok(Command::Print(concat!("mdpack ", env!("CARGO_PKG_VERSION"), "\n"))),
         // The previous version had no subcommands.
@@ -151,12 +154,66 @@ fn parse_docx(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
     Ok(Command::Docx { options, quiet })
 }
 
-const UNPACK_USAGE: &str = "mdpack unpack [--original] [-o DIR] FILE.docx\nRestore a source project; reconcile supported Word edits by default. --original explicitly restores the embedded snapshot. The output directory must not exist.\n";
-const STRIP_USAGE: &str = "mdpack strip [-f] [-o FILE.docx] FILE.docx\nCreate a normal Word copy without embedded mdpack source. Default: FILE.clean.docx.\n";
+const UNPACK_USAGE: &str = "\
+Recover a Markdown project (document and pictures) from a Word document.
+
+USAGE:
+    mdpack unpack [OPTIONS] <FILE.docx>
+
+A document written with `mdpack docx --portable` carries its project. Edits made
+since in Word, WPS or LibreOffice are carried into the Markdown source, changing
+only what was edited; unedited blocks come back byte for byte. Any other DOCX is
+rebuilt from its content (best effort, reported as such).
+
+OPTIONS:
+    -o, --output <DIR>    Project directory to create; it must not exist
+                          (default: <FILE stem>-markdown next to the document)
+        --original        Restore the project as it was packed, ignoring later edits
+        --best-effort     Where an edit cannot be carried into Markdown exactly, keep
+                          what can be and list the rest in mdpack-recovery.txt
+        --reconstruct     Rebuild from the Word content even if source is embedded
+    -h, --help            Show this help
+
+EXIT STATUS: 0 done, 1 failed (nothing written), 2 wrong usage
+";
+const STRIP_USAGE: &str = "\
+Write a copy of a portable Word document without its embedded Markdown project.
+
+USAGE:
+    mdpack strip [OPTIONS] <FILE.docx>
+
+OPTIONS:
+    -o, --output <FILE>   Copy to write (default: <FILE stem>.clean.docx)
+    -f, --force           Overwrite the copy if it exists
+    -h, --help            Show this help
+";
+const INSPECT_USAGE: &str = "\
+Show what a Word document holds: properties, content, embedded mdpack source,
+its integrity and edit status, and how unpack would recover it. Writes nothing.
+
+USAGE:
+    mdpack inspect [--json] <FILE.docx>
+";
+
+fn parse_inspect(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
+    let mut parser = lexopt::Parser::from_args(args);
+    let (mut input, mut json) = (None, false);
+    while let Some(arg) = parser.next()? {
+        match arg {
+            Short('h') | Long("help") => return Ok(Command::Print(INSPECT_USAGE)),
+            Long("json") => json = true,
+            Value(v) => set_input(&mut input, v)?,
+            other => return Err(other.unexpected().into()),
+        }
+    }
+    let input = input.ok_or_else(|| Error::Usage("missing DOCX file".into()))?;
+    Ok(Command::Inspect { input, json })
+}
 
 fn parse_portable(args: impl IntoIterator<Item = OsString>, strip: bool) -> Result<Command> {
     let mut parser = lexopt::Parser::from_args(args);
-    let (mut input, mut output, mut original, mut force, mut best_effort) = (None, None, false, false, false);
+    let (mut input, mut output, mut force) = (None, None, false);
+    let (mut original, mut best_effort, mut reconstruct) = (false, false, false);
     while let Some(arg) = parser.next()? {
         match arg {
             Short('h') | Long("help") => {
@@ -165,6 +222,7 @@ fn parse_portable(args: impl IntoIterator<Item = OsString>, strip: bool) -> Resu
             Short('o') | Long("output") => output = Some(PathBuf::from(parser.value()?)),
             Long("original") if !strip => original = true,
             Long("best-effort") if !strip => best_effort = true,
+            Long("reconstruct") if !strip => reconstruct = true,
             Short('f') | Long("force") if strip => force = true,
             Value(v) => set_input(&mut input, v)?,
             other => return Err(other.unexpected().into()),
@@ -175,7 +233,10 @@ fn parse_portable(args: impl IntoIterator<Item = OsString>, strip: bool) -> Resu
         let output = output.unwrap_or_else(|| input.with_extension("clean.docx"));
         Ok(Command::Strip { input, output, force })
     } else {
-        Ok(Command::Unpack(portable::UnpackOptions { input, output, original, best_effort }))
+        if original && reconstruct {
+            return Err(Error::Usage("--original and --reconstruct exclude each other".into()));
+        }
+        Ok(Command::Unpack(portable::UnpackOptions { input, output, original, best_effort, reconstruct }))
     }
 }
 
@@ -207,15 +268,16 @@ fn execute(command: Command) -> Result<ExitCode> {
         }
         Command::Unpack(options) => {
             let s = portable::unpack(&options)?;
-            if options.original && s.edited {
-                eprintln!("warning: restored original snapshot, not Word edits");
+            report_unpack(&s);
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Inspect { input, json } => {
+            let r = portable::inspect(&input)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&r).map_err(|e| Error::failed(e.to_string()))?);
+            } else {
+                print!("{}", r.text());
             }
-            println!(
-                "restored {} ({} unchanged source groups, {} edits)",
-                s.markdown.display(),
-                s.reused,
-                s.rewritten
-            );
             Ok(ExitCode::SUCCESS)
         }
         Command::Strip { input, output, force } => {
@@ -260,6 +322,49 @@ fn report_pack(options: &pack::Options, s: &pack::Summary, verbose: bool) {
     if !s.deleted.is_empty() {
         let verb = if options.dry_run { "would delete" } else { "deleted" };
         println!("{verb} {}, freeing {}", count(s.deleted.len(), "original"), size(s.freed));
+    }
+}
+
+fn report_unpack(s: &portable::UnpackSummary) {
+    use portable::{Level, Recovery};
+    let md = s.markdown.display();
+    match s.recovery {
+        Recovery::Exact => println!("restored {md} exactly (not edited since it was written)"),
+        Recovery::Original => {
+            eprintln!("warning: the document was edited; restored the packed original without those edits");
+            println!("restored {md} as originally packed");
+        }
+        Recovery::Reconciled => {
+            let mut parts = vec![format!("{} kept", s.reused)];
+            for (n, what) in [
+                (s.patched, "edited in place"),
+                (s.rewritten, "rewritten"),
+                (s.inserted, "new"),
+                (s.deleted, "deleted"),
+                (s.notes, "footnotes changed"),
+            ] {
+                if n > 0 {
+                    parts.push(format!("{n} {what}"));
+                }
+            }
+            println!("restored {md} with the Word edits ({} source blocks)", parts.join(", "));
+            if s.legacy {
+                eprintln!("note: matched blocks by bookmark only (payload from an older mdpack)");
+            }
+        }
+        Recovery::Reconstructed => {
+            let pictures = s.reconstructed.as_ref().map_or(0, |r| r.1);
+            println!(
+                "rebuilt {md} from the Word content, best effort ({}): no mdpack source was embedded",
+                count(pictures, "picture")
+            );
+        }
+    }
+    for f in s.findings.iter().filter(|f| f.level > Level::Info) {
+        eprintln!("{}: {}", if f.level == Level::Lossy { "lossy" } else { "approximate" }, f.message);
+    }
+    if let Some(r) = &s.report {
+        println!("details in {}", r.display());
     }
 }
 

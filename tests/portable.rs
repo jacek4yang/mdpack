@@ -11,13 +11,14 @@ use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 fn cli(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_mdpack")).current_dir(dir).args(args).output().unwrap()
 }
-fn ok(out: Output) {
+fn ok(out: Output) -> String {
     assert!(
         out.status.success(),
         "stdout={} stderr={}",
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
+    String::from_utf8_lossy(&out.stdout).into_owned()
 }
 fn bytes(file: &Path, name: &str) -> Vec<u8> {
     let mut z = ZipArchive::new(fs::File::open(file).unwrap()).unwrap();
@@ -66,7 +67,29 @@ fn exact_source_recovery_and_strip() {
     assert!(z.by_name("customXml/item1.xml").is_err());
     assert!(!String::from_utf8(bytes(&clean, "word/document.xml")).unwrap().contains("mdpack_b"));
     assert!(String::from_utf8(bytes(&clean, "word/document.xml")).unwrap().contains("First"));
-    assert!(!cli(p, &["unpack", "clean.docx", "-o", "missing"]).status.success());
+    // No trace of the source is left in any part.
+    for i in 0..z.len() {
+        let mut e = z.by_index(i).unwrap();
+        let mut data = Vec::new();
+        std::io::Read::read_to_end(&mut e, &mut data).unwrap();
+        let text = String::from_utf8_lossy(&data);
+        assert!(!text.contains("jacek4yang/mdpack/portable"), "{}", e.name().unwrap());
+        assert!(!text.contains("fn main() {}"), "{}", e.name().unwrap_or_default());
+    }
+    // Without its source the copy is still recovered, as a reconstruction only.
+    assert!(!cli(p, &["unpack", "clean.docx", "--original", "-o", "missing"]).status.success());
+    let out = ok(cli(p, &["unpack", "clean.docx", "-o", "rebuilt"]));
+    assert!(out.contains("best effort"), "{out}");
+    let rebuilt = fs::read_to_string(p.join("rebuilt/clean.md")).unwrap();
+    assert!(rebuilt.contains("First **bold** text."), "{rebuilt}");
+    assert!(rebuilt.contains("fn main() {}"), "{rebuilt}");
+    let inspect = ok(cli(p, &["inspect", "clean.docx"]));
+    assert!(inspect.contains("none embedded") && inspect.contains("reconstructed"), "{inspect}");
+    let inspect = ok(cli(p, &["inspect", "--json", "note.docx"]));
+    let v: serde_json::Value = serde_json::from_str(&inspect).unwrap();
+    assert_eq!(v["recovery"]["mode"], "exact");
+    assert_eq!(v["source"]["source_digest_ok"], true);
+    assert_eq!(v["content"]["pictures"], 1);
 }
 
 #[test]

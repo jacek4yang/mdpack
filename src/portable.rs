@@ -1,8 +1,10 @@
 //! Reversible Word documents: a regular OOXML package with an explicitly
 //! related custom XML source part. No macros, plugins or executable payloads.
+mod inspect;
 mod reconcile;
 mod word;
 
+pub use inspect::{Inspection, inspect};
 pub use reconcile::{Finding, Level};
 
 use std::collections::{HashMap, HashSet};
@@ -47,6 +49,9 @@ struct Manifest {
     unmarked: Vec<String>,
     body_hash: String,
     auxiliary_hash: String,
+    /// The mdpack version that wrote the payload (absent before 1.2).
+    #[serde(default)]
+    generator: String,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -59,12 +64,29 @@ pub struct UnpackOptions {
     /// Write what can be recovered even where an edit cannot be carried into
     /// Markdown exactly, with a report (`mdpack-recovery.txt`).
     pub best_effort: bool,
+    /// Rebuild Markdown from the Word content alone, ignoring any embedded source.
+    /// Documents without embedded source are always rebuilt this way.
+    pub reconstruct: bool,
+}
+
+/// How the Markdown was obtained.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Recovery {
+    /// The embedded source, unchanged since it was written.
+    Exact,
+    /// The embedded source as it was packed, ignoring later Word edits (`--original`).
+    Original,
+    /// The embedded source with the Word edits carried into it.
+    Reconciled,
+    /// No usable source: Markdown rebuilt from the Word content (best effort).
+    Reconstructed,
 }
 
 #[derive(Debug)]
 pub struct UnpackSummary {
     pub output: PathBuf,
     pub markdown: PathBuf,
+    pub recovery: Recovery,
     pub edited: bool,
     /// Source blocks kept byte for byte.
     pub reused: usize,
@@ -85,6 +107,8 @@ pub struct UnpackSummary {
     pub legacy: bool,
     /// The report written next to the Markdown, if any.
     pub report: Option<PathBuf>,
+    /// For a reconstruction: what was found, and the pictures written.
+    pub reconstructed: Option<(crate::wordread::Counts, usize)>,
 }
 
 fn err(message: impl Into<String>) -> Error {
@@ -282,6 +306,7 @@ pub fn create(options: &docx::Options, diag: &mut Diagnostics) -> Result<docx::S
         unmarked: inspected.unmarked,
         body_hash: inspected.body_hash,
         auxiliary_hash: inspected.auxiliary_hash,
+        generator: concat!("mdpack ", env!("CARGO_PKG_VERSION")).to_owned(),
     };
     // XML only, with two bounded base64 fields. A real custom XML package part
     // is used rather than an unreferenced file trailing a DOCX zip.
@@ -360,6 +385,12 @@ fn rewrite_zip<R: Read + Seek>(
 }
 
 fn payload<R: Read + Seek>(zip: &mut ZipArchive<R>) -> Result<(String, Manifest, Vec<u8>)> {
+    find_payload(zip)?.ok_or_else(|| {
+        err("no mdpack source part found; this may be an ordinary DOCX or the editor removed its custom XML")
+    })
+}
+
+fn find_payload<R: Read + Seek>(zip: &mut ZipArchive<R>) -> Result<Option<(String, Manifest, Vec<u8>)>> {
     // Word is free to renumber customXml/itemN.xml, so locate by namespace.
     let names: Vec<String> = (0..zip.len())
         .filter_map(|i| zip.name_for_index(i).and_then(|r| r.ok()))
@@ -399,9 +430,7 @@ fn payload<R: Read + Seek>(zip: &mut ZipArchive<R>) -> Result<(String, Manifest,
         }
         found = Some((name, manifest, archive));
     }
-    found.ok_or_else(|| {
-        err("no mdpack source part found; this may be an ordinary DOCX or the editor removed its custom XML")
-    })
+    Ok(found)
 }
 
 pub fn unpack(options: &UnpackOptions) -> Result<UnpackSummary> {
@@ -417,7 +446,14 @@ pub fn unpack(options: &UnpackOptions) -> Result<UnpackSummary> {
     let parent = output.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let temp = tempfile::tempdir_in(parent)?;
     let mut zip = checked_zip(File::open(&input)?)?;
-    let (_, manifest, archive) = payload(&mut zip)?;
+    let found = if options.reconstruct { None } else { find_payload(&mut zip)? };
+    let Some((_, manifest, archive)) = found else {
+        if options.original {
+            return Err(err("no mdpack source part found, so there is no original to restore"));
+        }
+        drop(zip);
+        return reconstruct(&input, &output, temp);
+    };
     let project = unpack_archive(&archive, temp.path())?;
     let safe = safe_path(&manifest.markdown)?;
     if safe.components().count() != 1 {
@@ -438,6 +474,11 @@ pub fn unpack(options: &UnpackOptions) -> Result<UnpackSummary> {
     let mut summary = UnpackSummary {
         output: PathBuf::new(),
         markdown: PathBuf::new(),
+        recovery: match (edited, options.original) {
+            (false, _) => Recovery::Exact,
+            (true, true) => Recovery::Original,
+            (true, false) => Recovery::Reconciled,
+        },
         edited,
         reused: manifest.groups.iter().filter(|g| g.visible).count(),
         patched: 0,
@@ -449,6 +490,7 @@ pub fn unpack(options: &UnpackOptions) -> Result<UnpackSummary> {
         findings: Vec::new(),
         legacy: false,
         report: None,
+        reconstructed: None,
     };
     if edited && !options.original {
         let settings = reconcile::Settings { best_effort: options.best_effort };
@@ -502,6 +544,69 @@ pub fn unpack(options: &UnpackOptions) -> Result<UnpackSummary> {
     summary.markdown = output.join(safe);
     summary.output = output;
     Ok(summary)
+}
+
+/// Markdown from the Word content alone, for documents mdpack did not write or
+/// whose embedded source is gone.
+fn reconstruct(input: &Path, output: &Path, temp: tempfile::TempDir) -> Result<UnpackSummary> {
+    use crate::wordread::{ImportOptions, Severity, import};
+    let stem = input.file_stem().and_then(|s| s.to_str()).unwrap_or("document");
+    let project = temp.path().join("project");
+    let mut pkg = crate::ooxml::Package::open(File::open(input)?)?;
+    let r = import(&mut pkg, &project, stem, &ImportOptions::default())?;
+    let findings: Vec<Finding> = r
+        .issues
+        .iter()
+        .map(|i| Finding {
+            level: match i.severity {
+                Severity::Info => Level::Info,
+                Severity::Approximate => Level::Approximate,
+                Severity::Lossy => Level::Lossy,
+            },
+            message: match &i.location {
+                Some(at) => format!("{} ({at})", i.message),
+                None => i.message.clone(),
+            },
+        })
+        .collect();
+    let mut report = String::from("mdpack reconstruction report\n\n");
+    report.push_str(&format!("source: {}\n", input.display()));
+    report.push_str(
+        "This document carries no mdpack source, so the Markdown was rebuilt from the Word \
+         content. It is a best-effort reconstruction, not an exact recovery.\n\n",
+    );
+    for f in &findings {
+        report.push_str(&format!("{:?}: {}\n", f.level, f.message));
+    }
+    let report_path = project.join("mdpack-recovery.txt");
+    let write_report = findings.iter().any(|f| f.level > Level::Info);
+    if write_report {
+        fs::write(&report_path, report)?;
+    }
+    let name = r.markdown.file_name().map(PathBuf::from).unwrap_or_default();
+    if output.symlink_metadata().is_ok() {
+        return Err(Error::at(output, "output directory appeared during extraction"));
+    }
+    fs::rename(&project, output).map_err(|e| Error::at(output, e))?;
+    let c = &r.counts;
+    let blocks = c.headings + c.paragraphs + c.lists + c.tables + c.images + c.equations + c.code_blocks;
+    Ok(UnpackSummary {
+        markdown: output.join(name),
+        output: output.to_owned(),
+        recovery: Recovery::Reconstructed,
+        edited: true,
+        reused: 0,
+        patched: 0,
+        rewritten: 0,
+        inserted: blocks,
+        deleted: 0,
+        notes: c.footnotes,
+        verified: None,
+        findings,
+        legacy: false,
+        report: write_report.then(|| output.join("mdpack-recovery.txt")),
+        reconstructed: Some((r.counts.clone(), r.assets)),
+    })
 }
 
 fn remove_ranges(xml: &str, mut ranges: Vec<std::ops::Range<usize>>) -> String {
