@@ -94,6 +94,11 @@ and their Latin form in English ones. Line breaks in the source do not leave gap
 Headings stay with their text and captions with their figure or table; long tables, listings and paragraphs flow across
 pages, with repeated table heads.
 
+For theses, `heading.numbering = "chapter"` numbers headings `第1章`, `1.1`, `1.1.1` (headings already numbered by
+hand keep their numbers), `page.roman_front_matter = true` counts the abstract and contents i, ii, iii and restarts the
+body at 1, `toc.new_page = true` gives the contents pages of their own, and `paragraph.line_height = 20` sets a fixed
+20 pt line instead of a multiple. `examples/styles/thesis.toml` uses all four.
+
 A single `# Title` at the top becomes the document title and the remaining headings move up one level
 (`title_from_h1 = false` turns this off).
 
@@ -162,6 +167,9 @@ src/pack.rs     mdpack pack
 src/math/       LaTeX parser and OMML writer
 src/docx/       styles, runs, lists, tables, code, equations, body, package
 src/config.rs   style configuration, defaults in default-config.toml
+src/ooxml.rs    bounded reading of DOCX packages and nested archives
+src/portable/   embedded source, inspect, block fingerprints and source-aware reconciliation
+src/wordread/   general DOCX to Typora Markdown reader
 ```
 
 ```
@@ -172,39 +180,93 @@ cargo bench           # `cargo bench -- 50` for 50 MB inputs
 
 `examples/` holds the test documents, `samples/` what mdpack makes of them. All figures in the example paper are invented.
 
-## Portable DOCX (development preview)
+## Portable DOCX and round trips (development branch)
 
-The optional portable mode combines the two existing workflows in one standard Word document:
+One standard `.docx` file can carry a whole Markdown project: you edit it in Word, WPS or LibreOffice, recover the
+latest Markdown and assets, keep writing in Typora, and repeat.
 
 ```sh
-mdpack docx note.md --portable
-mdpack unpack note.docx                 # note-markdown/note.md, assets/, mdpack.toml
-mdpack unpack note.docx --original      # explicitly restore the pre-edit snapshot
-mdpack strip note.docx                  # note.clean.docx, without the embedded source
+mdpack docx thesis.md --portable -c thesis.toml   # thesis.docx with the project embedded
+mdpack inspect thesis.docx                        # what it holds and how it would come back
+mdpack unpack thesis.docx                         # thesis-markdown/: thesis.md, assets/, mdpack.toml
+mdpack unpack thesis.docx --best-effort           # recover what can be carried, list the rest
+mdpack unpack thesis.docx --original              # the project exactly as it was packed
+mdpack strip thesis.docx                          # thesis.clean.docx, without the embedded source
+mdpack unpack report.docx                         # any ordinary Word, WPS or LibreOffice file: best effort
 ```
 
-`--portable` uses the normal Markdown asset collector, requires every local reference to resolve, and stores the
-resulting Markdown project (with rewritten local paths), applied style configuration and source map in a related
-Office Open XML custom XML part. No macros or Office add-in are required. The ordinary document content remains
-native editable WordprocessingML. Unchanged sources are restored byte-for-byte **relative to the packed
-Markdown**, with original binary assets intact. The original Markdown and all collected local attachments remain
-present even if edited or deleted in Word; use `strip` before sending a copy that must not expose its source.
-This is not a general document-redaction tool; ordinary Word revisions, comments and other hidden metadata require
-their own review.
+`--portable` stores the collected project (Markdown with rewritten local paths, assets, the applied style
+configuration) and a source map in a custom XML part. The document body stays ordinary editable WordprocessingML;
+no macros or add-ins are involved.
 
-Native edits: invisible, unique block bookmarks track Markdown source byte ranges. The reader computes semantic
-fingerprints and reuses the original source for unchanged groups, including literal math and diagram code.
-Supported changed content is translated from Word XML (paragraphs, headings, ordinary inline formatting and links,
-simple lists, regular tables, embedded pictures, common native math, and source-code paragraphs). Supported
-insertions, deletions and reordering are applied in the Word order. New images are written into `assets/` by hash.
-If the mapping or an edited construct cannot be represented safely, unpack fails without publishing a partial
-project. `--original` remains an explicit recovery path. In particular, edits to footnotes, generated front-matter
-or contents, merged/nested tables, complex equations, and rendered diagram images may require manual reconciliation.
-Structural tests simulate Word edits; a real LibreOffice Writer edit-and-save fixture also verifies a changed
-paragraph and an unchanged formatted paragraph. Microsoft Word and WPS round trips, complex elements and
-editor-version-specific behavior require separate compatibility checks.
-An editor may remove custom XML or rewrite bookmarks; the original document is never overwritten automatically.
+### How edits come back
 
-`unpack -o DIR` requires a new output directory; source archives are size-limited, checked for unsafe paths and
-duplicate names, and hashed before extraction. `strip -o FILE.docx` preserves native Word content and unrelated
-custom XML, deleting only mdpack source metadata and its mapping bookmarks.
+`unpack` reports one of four results, and says which:
+
+* **exact**: the document was not edited, so the packed project is restored byte for byte.
+* **reconciled**: the document was edited. mdpack typesets the embedded snapshot again, lines its blocks up with the
+  edited document by content (bookmarks are only a hint, so renumbered or lost bookmarks and changed relationship ids
+  do not matter), and turns each difference into an edit of the original Markdown. Untouched blocks keep their source
+  byte for byte, including reference definitions, comments, HTML, whitespace, formulas, diagram code and image paths.
+  Text edits inside a paragraph are patched into the source and keep its inline syntax (`**`, links, inline math);
+  inserted, deleted, copied, moved, split and merged blocks, list items, ticked task boxes, footnote text and front
+  matter are handled. The result is typeset once more and compared with the edited document, so a block that would
+  not come back the same is reported instead of passing silently. Repeated cycles do not accumulate changes.
+* **reconstructed**: the file has no mdpack source (an ordinary DOCX, or one passed through `strip`). The general
+  reader rebuilds a Typora project from the Word content: headings, nested and numbered lists, task lists, tables
+  with merged cells (as HTML where Markdown cannot hold them), footnotes and endnotes, native equations as LaTeX,
+  hyperlinks, code, captions and pictures, which are written to `assets/` once per distinct image.
+* **original** (`--original`): the snapshot as packed, ignoring all edits.
+
+Strict mode is the default: if any edit cannot be carried back faithfully (a rendered diagram that was changed, a
+numbered equation edited in Word, tracked changes, edited headers or footers), `unpack` writes nothing and exits
+with status 1, naming the blocks. `--best-effort` then keeps the source for those blocks, carries everything else, and
+writes `mdpack-recovery.txt` next to the Markdown with every block that was kept, approximated or rebuilt. Output is
+always written to a new directory and published atomically; existing files are never overwritten.
+
+`mdpack inspect FILE.docx` (or `--json`) shows the producer the file declares, the package size and worst compression
+ratio, content counts (headings, tables, merged cells, pictures, equations, notes, comments, tracked changes, fields),
+external links, macros, whether an mdpack source is embedded and intact, whether and where the document was edited,
+and which recovery mode `unpack` would use, without writing anything.
+
+`strip` removes the embedded project, its source map and its bookmarks, and keeps everything else; the stripped copy
+contains none of the Markdown or attachments (`unpack --original` then reports that there is nothing to restore). It is
+not a general redaction tool: comments, revisions and document properties need their own review.
+
+### Compatibility actually tested
+
+* **LibreOffice Writer 24.2** (headless, through `dev/office-roundtrip.py`): `examples/thesis-long-zh.md` with
+  `examples/styles/thesis.toml` (74 headings, 30 tables, 111 equations, 8 pictures, footnotes, merged cells) survives an
+  unedited save, three cycles of text edits, inserted and deleted paragraphs and bold formatting, and a final unedited
+  save, each recovered as exactly the expected Markdown. Unedited saves of `examples/academic-zh.md` and
+  `examples/typora-syntax.md` also come back identical. mdpack absorbs what LibreOffice rewrites on save: split runs,
+  respaced field codes, restructured equations, regenerated SVG previews, spelled-out defaults and normalised links.
+* **Microsoft Word and WPS Office have not been tested** on this branch. Their files go through the same reader, and
+  the import tests use hand-written WordprocessingML in the shapes they produce, but no file saved by Word or WPS was
+  available, so neither reconstruction of their files nor an edit-and-save round trip in them is verified.
+
+To repeat the LibreOffice check (needs `soffice` and Python with UNO):
+
+```sh
+python3 dev/office-roundtrip.py target/release/mdpack examples/thesis-long-zh.md /tmp/rt \
+    --cycles 3 --config examples/styles/thesis.toml
+```
+
+### Safety
+
+DOCX and embedded archives are read defensively: every entry is size-bounded while it is decompressed (not only by
+the sizes it declares), the total and the number of entries are limited, part names and archive paths are checked
+for traversal, absolute paths and duplicates, relationship targets are resolved inside the package, external targets
+are reported and never fetched, and XML with a document type declaration is refused. The source archive is checked
+against its recorded digest before anything is extracted.
+
+### Known limits
+
+* LibreOffice 24.2 loses formulas containing an unmatched bracket such as `[a,b)` when they are written as plain
+  characters. mdpack writes such brackets as a delimiter pair in the copy LibreOffice reads, which it keeps; if a file
+  from elsewhere still comes back with a formula emptied, the source formula is kept and reported.
+* Edits inside numbered display equations and rendered diagrams are not translated back to LaTeX or Mermaid; strict
+  mode refuses them and `--best-effort` keeps the source.
+* Reconstruction of ordinary DOCX is best effort: floating layout, text boxes, charts, SmartArt and embedded objects
+  are reported and kept as text or pictures where possible.
+* mdpack's own `docProps/app.xml` declares "Microsoft Office Word" as the application, as before this branch.
