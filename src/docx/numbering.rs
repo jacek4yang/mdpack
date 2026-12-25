@@ -156,6 +156,9 @@ fn heading_level(out: &mut String, cfg: &Config, level: u8) {
             3 => ("decimal", "（%4）".to_owned(), "nothing"),
             _ => ("decimalEnclosedCircle", format!("%{n}"), "space"),
         },
+        HeadingNumbering::Chapter if level == 0 => {
+            ("decimal", if cfg.zh { "第%1章".to_owned() } else { "Chapter %1".to_owned() }, "space")
+        }
         _ => ("decimal", (1..=n).map(|i| format!("%{i}")).collect::<Vec<_>>().join("."), "space"),
     };
     let link = match (cfg.heading.numbering, style::HEADINGS.get(usize::from(level))) {
@@ -163,7 +166,8 @@ fn heading_level(out: &mut String, cfg: &Config, level: u8) {
         (_, Some(id)) => format!("<w:pStyle w:val=\"{id}\"/>"),
     };
     // Bare Latin digits are bold to match Heiti, like the Latin text of the heading.
-    let digits = format == "decimal" && !text.starts_with('（');
+    let digits = format == "decimal" && text.is_ascii();
+    let text = escaped(&text);
     let bold = if digits { "<w:rPr><w:b/><w:bCs/></w:rPr>" } else { "" };
     let _ = write!(
         out,
@@ -171,6 +175,179 @@ fn heading_level(out: &mut String, cfg: &Config, level: u8) {
          <w:suff w:val=\"{suffix}\"/><w:lvlText w:val=\"{text}\"/><w:lvlJc w:val=\"left\"/>\
          <w:pPr><w:ind w:left=\"0\" w:firstLine=\"0\"/></w:pPr>{bold}</w:lvl>"
     );
+}
+
+/// The number Word shows in front of each heading, for the cached table of
+/// contents, or `None` where a heading stays unnumbered. `levels` are outline
+/// levels (1 to 6) with the heading text.
+///
+/// Headings that already carry a number (`第1章`, `1.2`, `一、`) keep it alone, and
+/// so do front and back matter such as 摘要, 参考文献 or 附录 together with the
+/// headings below them. A document whose headings are mostly numbered by hand is
+/// left entirely to its own numbers.
+pub fn heading_numbers(cfg: &Config, headings: &[(u8, &str)]) -> Vec<Option<String>> {
+    if cfg.heading.numbering == HeadingNumbering::None {
+        return vec![None; headings.len()];
+    }
+    let candidates = headings.iter().filter(|(_, t)| !unnumbered_section(t)).count();
+    let manual = headings.iter().filter(|(_, t)| manually_numbered(t)).count();
+    if manual > 0 && manual * 2 >= candidates {
+        return vec![None; headings.len()];
+    }
+    let mut counters = [0u32; 6];
+    let mut skipped_below: Option<u8> = None;
+    headings
+        .iter()
+        .map(|&(level, text)| {
+            let level = level.clamp(1, 6);
+            if skipped_below.is_some_and(|l| level <= l) {
+                skipped_below = None;
+            }
+            if skipped_below.is_some() || unnumbered_section(text) || manually_numbered(text) {
+                skipped_below.get_or_insert(level);
+                return None;
+            }
+            let i = usize::from(level - 1);
+            counters[i] += 1;
+            counters[i + 1..].iter_mut().for_each(|c| *c = 0);
+            Some(number_text(cfg, &counters[..=i]))
+        })
+        .collect()
+}
+
+/// `counters` from the first level to the heading's own, as `heading_level` writes them.
+fn number_text(cfg: &Config, counters: &[u32]) -> String {
+    let last = *counters.last().unwrap_or(&0);
+    let decimal = || counters.iter().map(u32::to_string).collect::<Vec<_>>().join(".");
+    match (cfg.heading.numbering, counters.len()) {
+        (HeadingNumbering::Chinese, 1) => format!("{}、", chinese_count(last)),
+        (HeadingNumbering::Chinese, 2) => format!("（{}）", chinese_count(last)),
+        (HeadingNumbering::Chinese, 3) => format!("{last}. "),
+        (HeadingNumbering::Chinese, 4) => format!("（{last}）"),
+        (HeadingNumbering::Chinese, _) => {
+            char::from_u32(0x245F + last.clamp(1, 20)).map_or_else(String::new, |c| format!("{c} "))
+        }
+        (HeadingNumbering::Chapter, 1) if cfg.zh => format!("第{last}章 "),
+        (HeadingNumbering::Chapter, 1) => format!("Chapter {last} "),
+        _ => format!("{} ", decimal()),
+    }
+}
+
+/// 一 … 九十九, as Word's `chineseCountingThousand` writes them.
+fn chinese_count(n: u32) -> String {
+    const DIGITS: [&str; 10] = ["〇", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
+    match n {
+        0..=9 => DIGITS[n as usize].to_owned(),
+        10..=19 => format!("十{}", if n == 10 { "" } else { DIGITS[(n % 10) as usize] }),
+        20..=99 => format!(
+            "{}十{}",
+            DIGITS[(n / 10) as usize],
+            if n.is_multiple_of(10) { "" } else { DIGITS[(n % 10) as usize] }
+        ),
+        _ => n.to_string(),
+    }
+}
+
+/// Front and back matter that theses leave unnumbered.
+pub fn unnumbered_section(text: &str) -> bool {
+    let key: String = text
+        .chars()
+        .filter(|c| !c.is_whitespace() && !matches!(c, '\u{3000}' | ':' | '：'))
+        .flat_map(char::to_lowercase)
+        .collect();
+    const EXACT: &[&str] = &[
+        "abstract",
+        "摘要",
+        "中文摘要",
+        "英文摘要",
+        "contents",
+        "tableofcontents",
+        "目录",
+        "references",
+        "bibliography",
+        "参考文献",
+        "致谢",
+        "谢辞",
+        "acknowledgements",
+        "acknowledgments",
+        "acknowledgement",
+        "acknowledgment",
+        "preface",
+        "前言",
+        "序言",
+        "后记",
+        "index",
+        "索引",
+        "glossary",
+        "术语表",
+        "符号表",
+        "主要符号表",
+        "符号说明",
+        "缩略语",
+        "缩略语表",
+        "作者简介",
+        "个人简历",
+        "声明",
+        "原创性声明",
+        "学位论文原创性声明",
+        "关键词",
+        "keywords",
+    ];
+    const PREFIXES: &[&str] = &["附录", "appendix", "攻读", "在学期间"];
+    EXACT.contains(&key.as_str()) || PREFIXES.iter().any(|p| key.starts_with(p))
+}
+
+/// Whether a heading starts with a number of its own: `第1章`, `第三节`, `1.2`,
+/// `3 `, `一、`, `（二）`, `(1)`, `A.1`.
+pub fn manually_numbered(text: &str) -> bool {
+    let t = text.trim_start();
+    let cn = |c: char| "〇零一二三四五六七八九十百两".contains(c);
+    if let Some(rest) = t.strip_prefix('第') {
+        let rest = rest.trim_start();
+        let n = rest.chars().take_while(|c| c.is_ascii_digit() || cn(*c) || *c == ' ').count();
+        return n > 0 && rest.chars().nth(n).is_some_and(|c| "章节篇部讲课".contains(c));
+    }
+    let leading_cn = t.chars().take_while(|c| cn(*c)).count();
+    if leading_cn > 0 && t.chars().nth(leading_cn).is_some_and(|c| matches!(c, '、' | '．')) {
+        return true;
+    }
+    for (open, close) in [('（', '）'), ('(', ')')] {
+        if let Some(rest) = t.strip_prefix(open) {
+            let n = rest.chars().take_while(|c| c.is_ascii_digit() || cn(*c)).count();
+            return n > 0 && rest.chars().nth(n) == Some(close);
+        }
+    }
+    // 1, 1.2, 1.2.3, A.1, followed by a space, 、 or the end; years such as 2024 are no numbers.
+    let b = t.as_bytes();
+    let mut i = 0;
+    let mut parts = 0;
+    if b.first().is_some_and(u8::is_ascii_uppercase)
+        && b.get(1) == Some(&b'.')
+        && b.get(2).is_some_and(u8::is_ascii_digit)
+    {
+        (i, parts) = (2, 1);
+    }
+    let mut dot = false;
+    loop {
+        let start = i;
+        while b.get(i).is_some_and(u8::is_ascii_digit) {
+            i += 1;
+        }
+        let digits = i - start;
+        if digits == 0 || digits > 3 || (parts == 0 && digits > 2) {
+            return false;
+        }
+        parts += 1;
+        if b.get(i) != Some(&b'.') {
+            break;
+        }
+        i += 1;
+        if !b.get(i).is_some_and(u8::is_ascii_digit) {
+            dot = true;
+            break;
+        }
+    }
+    t[i..].chars().next().is_none_or(|c| c.is_whitespace() || (!dot && matches!(c, '、' | '\u{3000}')))
 }
 
 #[cfg(test)]
@@ -210,5 +387,99 @@ mod tests {
         assert!(xml.contains("%1、") && xml.contains("w:val=\"Heading1\""));
         cfg.heading.numbering = HeadingNumbering::Decimal;
         assert!(Numbering::default().xml(&cfg).contains("%1.%2.%3\""));
+    }
+    #[test]
+    fn hand_numbered_headings_are_recognised() {
+        for t in [
+            "第1章 绪论",
+            "第 2 章 方法",
+            "第三章 实验",
+            "第十二节 小结",
+            "1.1 研究背景",
+            "2.1.3 缓存",
+            "3 方法",
+            "1. Introduction",
+            "一、引言",
+            "（二）方法",
+            "(3) Results",
+            "A.1 推导",
+            "4.2　实验",
+            "1",
+        ] {
+            assert!(manually_numbered(t), "{t}");
+        }
+        for t in [
+            "绪论",
+            "2024 年工作总结",
+            "3D 重建",
+            "2.5D 渲染",
+            "5G 网络",
+            "第一印象",
+            "Abstract",
+            "A 型血",
+            "一致性",
+        ] {
+            assert!(!manually_numbered(t), "{t}");
+        }
+        for t in [
+            "摘　要",
+            "Abstract",
+            "参考文献",
+            "致谢",
+            "Acknowledgements",
+            "附录 A 部署脚本",
+            "Appendix B",
+            "目录",
+        ] {
+            assert!(unnumbered_section(t), "{t}");
+        }
+        assert!(!unnumbered_section("系统摘要模块") && !unnumbered_section("引言"));
+    }
+
+    #[test]
+    fn automatic_numbers_skip_front_matter_and_hand_numbered_documents() {
+        let mut cfg = Config::default();
+        let doc = [
+            (1, "Abstract"),
+            (1, "引言"),
+            (2, "背景"),
+            (2, "目标"),
+            (3, "细节"),
+            (1, "方法"),
+            (2, "模型"),
+            (1, "参考文献"),
+            (1, "附录 A"),
+            (2, "推导"),
+        ];
+        assert!(heading_numbers(&cfg, &doc).iter().all(Option::is_none));
+        cfg.heading.numbering = HeadingNumbering::Decimal;
+        let numbers = heading_numbers(&cfg, &doc);
+        let want = [
+            None,
+            Some("1 "),
+            Some("1.1 "),
+            Some("1.2 "),
+            Some("1.2.1 "),
+            Some("2 "),
+            Some("2.1 "),
+            None,
+            None,
+            None,
+        ];
+        assert_eq!(numbers.iter().map(Option::as_deref).collect::<Vec<_>>(), want);
+        cfg.heading.numbering = HeadingNumbering::Chinese;
+        assert_eq!(heading_numbers(&cfg, &doc)[5].as_deref(), Some("二、"));
+        cfg.heading.numbering = HeadingNumbering::Chapter;
+        cfg.zh = true;
+        assert_eq!(heading_numbers(&cfg, &doc)[1].as_deref(), Some("第1章 "));
+        assert_eq!(heading_numbers(&cfg, &doc)[6].as_deref(), Some("2.1 "));
+        let manual =
+            [(1, "Abstract"), (1, "第1章 绪论"), (2, "1.1 背景"), (2, "本章小结"), (1, "第2章 方法")];
+        assert!(heading_numbers(&cfg, &manual).iter().all(Option::is_none));
+        assert_eq!(chinese_count(10), "十");
+        assert_eq!(chinese_count(23), "二十三");
+        let xml = Numbering::default().xml(&cfg);
+        assert!(xml.contains("第%1章") && xml.contains("\"%1.%2\""));
+        roxmltree::Document::parse(&xml).unwrap();
     }
 }

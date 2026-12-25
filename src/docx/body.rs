@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::fmt::Write;
 
 use super::inline::{Found, Line, contains_cjk, plain_text};
-use super::numbering::{Numbering, list_indent};
+use super::numbering::{Numbering, heading_numbers, list_indent};
 use super::package::{Media, Relations};
 use super::styles::small_table;
 use super::table::{CellPlace, CellRenderer, write_table};
@@ -16,7 +16,7 @@ use super::xml::{Face, Indent, ParaProps, RunFormat, escaped, field, spacer, sty
 use super::{DocInfo, code, equation};
 use crate::Result;
 use crate::assets::Resolver;
-use crate::config::{Config, FootnoteMarks, Label};
+use crate::config::{Config, FootnoteMarks, HeadingNumbering, Label};
 use crate::diag::Diagnostics;
 use crate::diagram;
 use crate::markdown::ast::{Alert, Align, Block, BlockKind, Cell, Inline, List, Row};
@@ -42,6 +42,8 @@ pub struct BodyParts {
     pub numbering: Numbering,
     /// A table of contents was written, so Word must update fields.
     pub has_toc: bool,
+    /// The front matter is a section of its own with roman page numbers.
+    pub front_section: bool,
 }
 
 #[derive(Debug)]
@@ -54,6 +56,8 @@ pub struct Body<'a> {
     math: MathContext,
     /// Heading slug to position in the outline, for bookmark names.
     headings: HashMap<&'a str, usize>,
+    /// Automatic number of each outline heading, `None` where it stays unnumbered.
+    numbers: Vec<Option<String>>,
     /// Levels to subtract because the leading H1 became the document title.
     promoted: bool,
     title_due: bool,
@@ -71,6 +75,8 @@ pub struct Body<'a> {
     marker: Option<Marker>,
     note_mark: bool,
     page_break: bool,
+    /// A section break has just started a new page.
+    new_section: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,7 +169,17 @@ impl<'a> Body<'a> {
         let front = outline.front_matter.as_ref().and_then(|f| f.title.as_deref());
         let same_title = |t: &str| outline.headings.first().is_some_and(|h| h.text.trim() == t.trim());
         let promoted = env.cfg.heading.title_from_h1 && outline.leading_title && front.is_none_or(same_title);
+        let skip = usize::from(promoted);
+        let levels: Vec<(u8, &str)> = outline
+            .headings
+            .iter()
+            .skip(skip)
+            .map(|h| ((h.level - u8::from(promoted)).clamp(1, 6), h.text.trim()))
+            .collect();
+        let mut numbers = vec![None; skip];
+        numbers.extend(heading_numbers(env.cfg, &levels));
         Self {
+            numbers,
             env,
             diag,
             parts: BodyParts::default(),
@@ -185,6 +201,7 @@ impl<'a> Body<'a> {
             marker: None,
             note_mark: false,
             page_break: false,
+            new_section: false,
         }
     }
 
@@ -318,6 +335,7 @@ impl<'a> Body<'a> {
         };
         self.release(next, out);
         self.offset = block.offset;
+        self.new_section &= matches!(block.kind, BlockKind::Heading { .. });
         match &block.kind {
             BlockKind::Paragraph(content) => self.paragraph(content, ctx, out),
             BlockKind::Heading { level, content, slug } => self.heading(*level, content, slug, ctx, out),
@@ -558,6 +576,9 @@ impl<'a> Body<'a> {
     /// Writes a paragraph, consuming a pending list marker, note mark or page break.
     fn put(&mut self, mut props: ParaProps<'_>, line: Line, ctx: Context, out: &mut String) {
         props.page_break_before |= ctx.cell.is_none() && std::mem::take(&mut self.page_break);
+        // The section break already began a page; a heading's own break would add an empty one.
+        props.no_page_break |=
+            ctx.cell.is_none() && self.part == Part::Document && std::mem::take(&mut self.new_section);
         let mut lead = Line::new(line.face, line.cjk);
         if std::mem::take(&mut self.note_mark) {
             let _ = write!(
@@ -836,7 +857,14 @@ impl<'a> Body<'a> {
             self.configured_toc(out);
             return;
         }
-        let props = ParaProps { align: alignment(ctx.align), ..ParaProps::new(self.heading_style(level)) };
+        let mut props =
+            ParaProps { align: alignment(ctx.align), ..ParaProps::new(self.heading_style(level)) };
+        if self.env.cfg.heading.numbering != HeadingNumbering::None
+            && self.headings.get(slug).is_some_and(|&i| self.numbers.get(i).is_some_and(Option::is_none))
+        {
+            // numId 0 switches the numbering of the heading style off for this heading.
+            props.number = Some((0, 0));
+        }
         self.put(props, line, ctx, out);
         self.last = Last::Heading;
     }
@@ -922,7 +950,9 @@ impl<'a> Body<'a> {
             "<w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val=\"Table of Contents\"/>\
              <w:docPartUnique/></w:docPartObj></w:sdtPr><w:sdtContent>",
         );
+        let new_page = env.cfg.toc.new_page && label;
         if label {
+            self.page_break |= new_page;
             self.plain_paragraph(style::TOC_HEADING, Face::Heading, env.cfg.label(Label::Contents), out);
         }
         let last = entries.len() - 1;
@@ -939,6 +969,10 @@ impl<'a> Body<'a> {
                 );
             }
             let _ = write!(out, "<w:hyperlink w:anchor=\"_Toc{index:06}\" w:history=\"1\"><w:r>");
+            // Word rebuilds the entries with their numbers; other readers show these.
+            if let Some(Some(number)) = self.numbers.get(index - 1) {
+                text_element(out, number);
+            }
             text_element(out, text);
             out.push_str("</w:r><w:r><w:tab/></w:r>");
             field(out, &format!("PAGEREF _Toc{index:06} \\h"), " ", "");
@@ -951,6 +985,19 @@ impl<'a> Body<'a> {
         out.push_str("</w:sdtContent></w:sdt>");
         self.parts.has_toc = true;
         self.last = Last::Text;
+        if self.env.cfg.page.roman_front_matter && !self.parts.front_section {
+            // Everything so far is front matter: a section break ends it on its own page.
+            out.push_str("<w:p><w:pPr>");
+            let _ = write!(out, "<w:pStyle w:val=\"{}\"/>", style::SPACER);
+            out.push_str(&super::page::section(self.env.cfg, super::page::Numbers::Roman));
+            out.push_str("</w:pPr></w:p>");
+            self.parts.front_section = true;
+            self.page_break = false;
+            self.new_section = true;
+        } else {
+            // The text after the contents starts on a new page too.
+            self.page_break |= new_page;
+        }
     }
 }
 

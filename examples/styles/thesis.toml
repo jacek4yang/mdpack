@@ -5,14 +5,16 @@ margin_left = 30              # 装订侧稍宽
 margin_right = 25
 header = "{title}"
 footer = "— {page} —"
+roman_front_matter = true     # 摘要、目录用 i, ii, iii，正文从 1 起
 
 [heading]
-numbering = "decimal"
+numbering = "chapter"         # 第1章, 1.1, 1.1.1; headings numbered by hand keep their own numbers
 center_h1 = true
 break_before_h1 = true
 
 [toc]
 enabled = true
+new_page = true               # 目录单独成页
 
 [math]
 numbering = "ams"

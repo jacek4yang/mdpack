@@ -10,6 +10,21 @@ use crate::text::has_cjk;
 
 /// `<w:sectPr>`; refers to the header and footer as `rIdHeader` and `rIdFooter`.
 pub fn section_xml(cfg: &Config) -> String {
+    section(cfg, Numbers::Continue)
+}
+
+/// Page numbers of a section.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Numbers {
+    Continue,
+    /// i, ii, iii for the front matter.
+    Roman,
+    /// The text after roman front matter starts again at 1.
+    Restart,
+}
+
+/// Section properties with page numbering of their own.
+pub fn section(cfg: &Config, numbers: Numbers) -> String {
     let mut out = String::from("<w:sectPr>");
     for (template, element, id) in [
         (&cfg.page.header, "headerReference", "rIdHeader"),
@@ -30,7 +45,7 @@ pub fn section_xml(cfg: &Config) -> String {
     let _ = write!(
         out,
         "<w:pgSz w:w=\"{w}\" w:h=\"{h}\"{}/><w:pgMar w:top=\"{}\" w:right=\"{}\" w:bottom=\"{}\" w:left=\"{}\" \
-         w:header=\"{}\" w:footer=\"{}\" w:gutter=\"0\"/><w:cols w:space=\"425\"/><w:docGrid w:linePitch=\"312\"/>\
+         w:header=\"{}\" w:footer=\"{}\" w:gutter=\"0\"/>{}<w:cols w:space=\"425\"/><w:docGrid w:linePitch=\"312\"/>\
          </w:sectPr>",
         if p.landscape { " w:orient=\"landscape\"" } else { "" },
         mm(p.margin_top),
@@ -39,6 +54,11 @@ pub fn section_xml(cfg: &Config) -> String {
         mm(p.margin_left),
         edge(p.margin_top),
         edge(p.margin_bottom),
+        match numbers {
+            Numbers::Continue => "",
+            Numbers::Roman => "<w:pgNumType w:fmt=\"lowerRoman\" w:start=\"1\"/>",
+            Numbers::Restart => "<w:pgNumType w:fmt=\"decimal\" w:start=\"1\"/>",
+        },
     );
     out
 }
@@ -122,5 +142,8 @@ mod tests {
         let xml = section_xml(&cfg);
         assert!(!xml.contains("rIdHeader") && xml.contains("rIdFooter") && xml.contains("eachPage"));
         assert!(xml.contains("w:w=\"11906\" w:h=\"16838\""));
+        let roman = section(&cfg, Numbers::Roman);
+        assert!(roman.contains("lowerRoman") && roman.find("pgNumType") < roman.find("<w:cols"));
+        assert!(section(&cfg, Numbers::Restart).contains("w:start=\"1\""));
     }
 }

@@ -39,6 +39,22 @@ fn spacing(before: f32, after: f32, line: f32) -> String {
     )
 }
 
+/// Spacing of body text: `paragraph.line_spacing`, or `paragraph.line_height` as
+/// a minimum so that taller inline formulas are never clipped.
+fn text_spacing(cfg: &Config, before: f32, after: f32) -> String {
+    let height = cfg.paragraph.line_height;
+    if height <= 0.0 {
+        return spacing(before, after, cfg.paragraph.line_spacing);
+    }
+    let twips = |v: f32| (v * 20.0).round() as i32;
+    format!(
+        "<w:spacing w:before=\"{}\" w:after=\"{}\" w:line=\"{}\" w:lineRule=\"atLeast\"/>",
+        twips(before),
+        twips(after),
+        twips(height)
+    )
+}
+
 fn size(half_points: i32) -> String {
     format!("<w:sz w:val=\"{half_points}\"/><w:szCs w:val=\"{half_points}\"/>")
 }
@@ -159,7 +175,7 @@ fn normal(out: &mut String, cfg: &Config) {
         "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/>\
          <w:qFormat/><w:pPr><w:widowControl/><w:kinsoku/><w:wordWrap/><w:overflowPunct/><w:autoSpaceDE/>\
          <w:autoSpaceDN/><w:adjustRightInd/><w:snapToGrid w:val=\"0\"/>{}<w:jc w:val=\"{}\"/></w:pPr></w:style>",
-        spacing(0.0, 0.0, cfg.paragraph.line_spacing),
+        text_spacing(cfg, 0.0, 0.0),
         if cfg.paragraph.justify { "both" } else { "left" },
     );
 }
@@ -199,7 +215,7 @@ fn paragraph_styles(cfg: &Config) -> Vec<Paragraph<'static>> {
             1,
             format!(
                 "{}<w:ind w:firstLineChars=\"{}\" w:firstLine=\"{}\"/>",
-                spacing(0.0, cfg.paragraph.space_after, line),
+                text_spacing(cfg, 0.0, cfg.paragraph.space_after),
                 (chars * 100.0).round() as i32,
                 (chars * em as f32).round() as i32
             ),
@@ -310,7 +326,7 @@ fn paragraph_styles(cfg: &Config) -> Vec<Paragraph<'static>> {
     );
     let note = sizes.footnote.twips();
     styles.extend([
-        p(style::LIST, "List Paragraph", "Normal", style::LIST, 34, spacing(0.0, 0.0, line), String::new()),
+        p(style::LIST, "List Paragraph", "Normal", style::LIST, 34, text_spacing(cfg, 0.0, 0.0), String::new()),
         p(
             style::QUOTE,
             "Quote",
@@ -320,7 +336,7 @@ fn paragraph_styles(cfg: &Config) -> Vec<Paragraph<'static>> {
             format!(
                 "<w:pBdr>{}</w:pBdr>{}<w:ind w:left=\"{}\" w:right=\"{em}\"/><w:contextualSpacing/>",
                 border("left", 12, 9),
-                spacing(4.0, 4.0, line),
+                text_spacing(cfg, 4.0, 4.0),
                 em * 2
             ),
             format!("{}{}", east_asia(&font.emphasis), size(sizes.quote.half_points())),
@@ -483,7 +499,8 @@ fn paragraph_styles(cfg: &Config) -> Vec<Paragraph<'static>> {
                 em * 2 * level as i32,
                 em * 2
             ),
-            String::new(),
+            // Chapters stand out in Heiti, as in printed theses.
+            if level == 0 { east_asia(&font.heading) } else { String::new() },
         ));
     }
     styles
