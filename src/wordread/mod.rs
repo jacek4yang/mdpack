@@ -207,7 +207,7 @@ impl Document {
 
 fn section_width(xml: &str) -> Option<f32> {
     let doc = roxmltree::Document::parse(xml).ok()?;
-    let sect = doc.descendants().filter(|n| styles::is_w(*n, "sectPr")).last()?;
+    let sect = doc.descendants().rfind(|n| styles::is_w(*n, "sectPr"))?;
     let w = styles::wchild(sect, "pgSz").and_then(|p| styles::twips(p, "w"))?;
     let m = styles::wchild(sect, "pgMar");
     let l = m.and_then(|m| styles::twips(m, "left")).unwrap_or(1440);
@@ -262,7 +262,11 @@ impl ImportReport {
 }
 
 /// Convert a whole document into Markdown text, writing pictures to `assets`.
-pub fn to_markdown(doc: &Document, assets: AssetSink, opts: &ImportOptions) -> Result<(String, Vec<Issue>, Counts, usize)> {
+pub fn to_markdown(
+    doc: &Document,
+    assets: AssetSink,
+    opts: &ImportOptions,
+) -> Result<(String, Vec<Issue>, Counts, usize)> {
     let tree = roxmltree::Document::parse(doc.document_xml()).map_err(|e| Error::failed(e.to_string()))?;
     let body = tree
         .root_element()
@@ -273,10 +277,10 @@ pub fn to_markdown(doc: &Document, assets: AssetSink, opts: &ImportOptions) -> R
     let mut conv = Converter::new(doc, assets);
     conv.accept_tracked_changes(opts.accept_tracked_changes);
     let mut out = String::new();
-    if opts.front_matter {
-        if let Some(yaml) = conv.front_matter(&nodes) {
-            out.push_str(&yaml);
-        }
+    if opts.front_matter
+        && let Some(yaml) = conv.front_matter(&nodes)
+    {
+        out.push_str(&yaml);
     }
     let body_md = conv.blocks(&nodes)?;
     out.push_str(&body_md);

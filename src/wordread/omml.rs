@@ -20,9 +20,9 @@ fn mchild<'a, 'i>(n: Node<'a, 'i>, name: &str) -> Option<Node<'a, 'i>> {
 }
 
 fn mval<'a>(n: Node<'a, '_>) -> Option<&'a str> {
-    n.attribute((M, "val")).or_else(|| n.attribute("val")).or_else(|| {
-        n.attributes().find(|a| a.name() == "val").map(|a| a.value())
-    })
+    n.attribute((M, "val"))
+        .or_else(|| n.attribute("val"))
+        .or_else(|| n.attributes().find(|a| a.name() == "val").map(|a| a.value()))
 }
 
 /// `<m:xPr><m:name m:val=…/></m:xPr>` of element `n`.
@@ -94,8 +94,9 @@ static NAMES: LazyLock<HashMap<char, &'static str>> = LazyLock::new(|| {
 });
 
 const FUNCTIONS: &[&str] = &[
-    "sin", "cos", "tan", "cot", "sec", "csc", "sinh", "cosh", "tanh", "coth", "arcsin", "arccos", "arctan", "arg",
-    "ln", "log", "lg", "exp", "dim", "ker", "deg", "hom", "lim", "max", "min", "sup", "inf", "gcd", "det", "Pr",
+    "sin", "cos", "tan", "cot", "sec", "csc", "sinh", "cosh", "tanh", "coth", "arcsin", "arccos", "arctan",
+    "arg", "ln", "log", "lg", "exp", "dim", "ker", "deg", "hom", "lim", "max", "min", "sup", "inf", "gcd",
+    "det", "Pr",
 ];
 
 fn function_command(word: &str) -> Option<String> {
@@ -194,9 +195,13 @@ fn unstyle(c: char) -> Option<(Font, char)> {
             return Some((font, ch as char));
         }
     }
-    for (base, font) in
-        [(0x1D7CE, Font::Bold), (0x1D7D8, Font::Double), (0x1D7E2, Font::Sans), (0x1D7EC, Font::Sans), (0x1D7F6, Font::Mono)]
-    {
+    for (base, font) in [
+        (0x1D7CE, Font::Bold),
+        (0x1D7D8, Font::Double),
+        (0x1D7E2, Font::Sans),
+        (0x1D7EC, Font::Sans),
+        (0x1D7F6, Font::Mono),
+    ] {
         if (base..base + 10).contains(&code) {
             return Some((font, (b'0' + (code - base) as u8) as char));
         }
@@ -266,7 +271,11 @@ fn delimiter(c: &str, left: bool) -> String {
         "(" | ")" | "[" | "]" | "|" | "/" => c.into(),
         other => {
             let _ = left;
-            other.chars().next().map(|ch| symbol(ch).unwrap_or_else(|| ch.to_string())).unwrap_or_else(|| ".".into())
+            other
+                .chars()
+                .next()
+                .map(|ch| symbol(ch).unwrap_or_else(|| ch.to_string()))
+                .unwrap_or_else(|| ".".into())
         }
     }
 }
@@ -355,11 +364,7 @@ fn group(x: &str) -> String {
     if x.is_empty() {
         return "{}".into();
     }
-    if x.chars().count() == 1 || is_atom(x) {
-        x.to_owned()
-    } else {
-        format!("{{{x}}}")
-    }
+    if x.chars().count() == 1 || is_atom(x) { x.to_owned() } else { format!("{{{x}}}") }
 }
 
 /// `\alpha`, `\mathbf{K}`, `\mathrm{CE}`, `\hat{x}`: one control word with at
@@ -371,7 +376,21 @@ fn is_atom(x: &str) -> bool {
         return false;
     }
     let name = &rest[..name_len];
-    if matches!(name, "left" | "right" | "begin" | "end" | "frac" | "dfrac" | "tfrac" | "binom" | "sqrt" | "overset" | "underset" | "stackrel") {
+    if matches!(
+        name,
+        "left"
+            | "right"
+            | "begin"
+            | "end"
+            | "frac"
+            | "dfrac"
+            | "tfrac"
+            | "binom"
+            | "sqrt"
+            | "overset"
+            | "underset"
+            | "stackrel"
+    ) {
         return false;
     }
     let tail = &rest[name_len..];
@@ -412,8 +431,12 @@ struct Writer {
 pub fn omml_to_tex(node: Node) -> Option<String> {
     let mut w = Writer::default();
     let tex = if is_m(node, "oMathPara") {
-        let parts: Vec<String> =
-            node.children().filter(|c| is_m(*c, "oMath")).map(|m| w.row(m)).filter(|s| !s.trim().is_empty()).collect();
+        let parts: Vec<String> = node
+            .children()
+            .filter(|c| is_m(*c, "oMath"))
+            .map(|m| w.row(m))
+            .filter(|s| !s.trim().is_empty())
+            .collect();
         if parts.len() > 1 {
             format!("\\begin{{gathered}}\n{}\n\\end{{gathered}}", parts.join(" \\\\\n"))
         } else {
@@ -563,8 +586,8 @@ impl Writer {
                     body
                 }
             }
-            "oMath" | "e" | "num" | "den" | "sub" | "sup" | "deg" | "lim" | "fName" | "sdtContent" | "ins"
-            | "moveTo" | "customXml" | "smartTag" | "hyperlink" => self.row(c),
+            "oMath" | "e" | "num" | "den" | "sub" | "sup" | "deg" | "lim" | "fName" | "sdtContent"
+            | "ins" | "moveTo" | "customXml" | "smartTag" | "hyperlink" => self.row(c),
             "sdt" => mchild(c, "sdtContent").map(|s| self.row(s)).unwrap_or_default(),
             "AlternateContent" => {
                 let choice = c.children().find(|x| is_m(*x, "Choice") || is_m(*x, "Fallback"));
@@ -583,7 +606,11 @@ impl Writer {
             _ => {
                 // Unknown: keep whatever text it has.
                 let text: String = c.descendants().filter(|d| d.is_text()).filter_map(|d| d.text()).collect();
-                if text.trim().is_empty() { String::new() } else { format!("\\text{{{}}}", escape_text_mode(&text)) }
+                if text.trim().is_empty() {
+                    String::new()
+                } else {
+                    format!("\\text{{{}}}", escape_text_mode(&text))
+                }
             }
         }
     }
@@ -598,7 +625,8 @@ impl Writer {
             }
         }
         let rpr = mchild(r, "rPr");
-        let normal = rpr.is_some_and(|p| mchild(p, "nor").is_some_and(|n| mval(n).is_none_or(|v| on(Some(v)))));
+        let normal =
+            rpr.is_some_and(|p| mchild(p, "nor").is_some_and(|n| mval(n).is_none_or(|v| on(Some(v)))));
         let sty = rpr.and_then(|p| mchild(p, "sty")).and_then(mval);
         let scr = rpr.and_then(|p| mchild(p, "scr")).and_then(mval);
         let word_run = r.tag_name().namespace() != Some(M);
@@ -661,7 +689,11 @@ impl Writer {
                 None => (font, c),
             };
             if ch.is_ascii_alphanumeric() {
-                let f = if ch.is_ascii_digit() && matches!(f, Font::Roman | Font::BoldItalic) { Font::Plain } else { f };
+                let f = if ch.is_ascii_digit() && matches!(f, Font::Roman | Font::BoldItalic) {
+                    Font::Plain
+                } else {
+                    f
+                };
                 if f != styled_font {
                     flush(&mut out, &mut styled, styled_font);
                     styled_font = f;
@@ -681,7 +713,10 @@ impl Writer {
             }
             match symbol(ch) {
                 Some(s) => {
-                    let wrapped = if matches!(font, Font::Bold | Font::BoldItalic) && NAMES.contains_key(&ch) && ch.is_alphabetic() {
+                    let wrapped = if matches!(font, Font::Bold | Font::BoldItalic)
+                        && NAMES.contains_key(&ch)
+                        && ch.is_alphabetic()
+                    {
                         format!("\\boldsymbol{{{s}}}")
                     } else {
                         s
@@ -744,7 +779,8 @@ impl Writer {
         let parts: Vec<Node> = c.children().filter(|e| is_m(*e, "e")).collect();
         // A lone matrix, binomial or case distinction inside the fence.
         if let [only] = parts.as_slice() {
-            let inner: Vec<Node> = only.children().filter(|x| x.is_element() && !x.tag_name().name().ends_with("Pr")).collect();
+            let inner: Vec<Node> =
+                only.children().filter(|x| x.is_element() && !x.tag_name().name().ends_with("Pr")).collect();
             if let [single] = inner.as_slice() {
                 if is_m(*single, "m") || is_m(*single, "eqArr") {
                     let env = match (open.as_str(), close.as_str()) {
@@ -765,7 +801,8 @@ impl Writer {
                         };
                     }
                 }
-                if is_m(*single, "f") && prop(*single, "type") == Some("noBar") && open == "(" && close == ")" {
+                if is_m(*single, "f") && prop(*single, "type") == Some("noBar") && open == "(" && close == ")"
+                {
                     let num = self.arg_of(*single, "num");
                     let den = self.arg_of(*single, "den");
                     return format!("\\binom{}{}", arg(&num), arg(&den));
@@ -779,9 +816,8 @@ impl Writer {
                 push(&mut s, &format!(" \\middle{sep} "));
             }
             let body = self.row(*p);
-            if ends_with_control_word(&s) && body.starts_with(|c: char| c.is_ascii_alphabetic()) {
-                s.push(' ');
-            } else if !s.ends_with(' ') && !body.is_empty() {
+            let glued = ends_with_control_word(&s) && body.starts_with(|c: char| c.is_ascii_alphabetic());
+            if glued || !s.ends_with(' ') && !body.is_empty() {
                 s.push(' ');
             }
             s.push_str(body.trim());
@@ -800,7 +836,11 @@ impl Writer {
         if let Some(mcs) = mpr.and_then(|p| mchild(p, "mcs")) {
             for mc in mcs.children().filter(|x| is_m(*x, "mc")) {
                 let pr = mchild(mc, "mcPr");
-                let count: usize = pr.and_then(|p| mchild(p, "count")).and_then(mval).and_then(|v| v.parse().ok()).unwrap_or(1);
+                let count: usize = pr
+                    .and_then(|p| mchild(p, "count"))
+                    .and_then(mval)
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(1);
                 let jc = pr.and_then(|p| mchild(p, "mcJc")).and_then(mval).unwrap_or("center");
                 aligns.extend(std::iter::repeat_n(jc.to_owned(), count.min(64)));
             }
@@ -813,7 +853,12 @@ impl Writer {
             // The portable form of `aligned`.
             let lines: Vec<String> = rows
                 .iter()
-                .map(|r| r.iter().map(|c| c.trim_start_matches("\\quad\\quad").trim().to_owned()).collect::<Vec<_>>().join(" & "))
+                .map(|r| {
+                    r.iter()
+                        .map(|c| c.trim_start_matches("\\quad\\quad").trim().to_owned())
+                        .collect::<Vec<_>>()
+                        .join(" & ")
+                })
                 .collect();
             return format!("\\begin{{aligned}}{}\\end{{aligned}}", lines.join(" \\\\ "));
         }
@@ -918,7 +963,11 @@ impl Writer {
             "⎵" => format!("\\underbracket{}", arg(&body)),
             "⎴" => format!("\\overbracket{}", arg(&body)),
             other => {
-                let sym = other.chars().next().map(|ch| symbol(ch).unwrap_or_else(|| ch.to_string())).unwrap_or_default();
+                let sym = other
+                    .chars()
+                    .next()
+                    .map(|ch| symbol(ch).unwrap_or_else(|| ch.to_string()))
+                    .unwrap_or_default();
                 if pos == "top" {
                     format!("\\overset{}{}", arg(&sym), arg(&body))
                 } else {
@@ -934,7 +983,8 @@ impl Writer {
         // Unwrap `box` and single-child rows to find what the limit decorates.
         let mut inner = base_node;
         while let Some(n) = inner {
-            let kids: Vec<Node> = n.children().filter(|x| x.is_element() && !x.tag_name().name().ends_with("Pr")).collect();
+            let kids: Vec<Node> =
+                n.children().filter(|x| x.is_element() && !x.tag_name().name().ends_with("Pr")).collect();
             match kids.as_slice() {
                 [k] if is_m(*k, "box") || is_m(*k, "e") => inner = mchild(*k, "e"),
                 [k] => {
@@ -958,26 +1008,48 @@ impl Writer {
             // The portable form of a labelled arrow: a long arrow with limits.
             if is_m(k, "limLow") && upper {
                 let low_lim = self.arg_of(k, "lim");
-                let low_base: String = k.descendants().filter(|d| is_m(*d, "t")).filter_map(|d| d.text()).collect();
+                let low_base: String =
+                    k.descendants().filter(|d| is_m(*d, "t")).filter_map(|d| d.text()).collect();
                 if let Some(cmd) = arrow(low_base.trim()) {
                     return format!("\\{cmd}[{}]{}", low_lim.trim(), arg(&lim));
                 }
             }
             if is_m(k, "r") {
                 let text: String = k.children().filter(|t| is_m(*t, "t")).filter_map(|t| t.text()).collect();
-                if let Some(cmd) = arrow(text.trim()).filter(|_| text.trim().chars().count() > 0 && text.trim() != "=") {
-                    if text.trim().starts_with(['⟶', '⟵', '⟷', '⟹', '⟸', '⟺', '⟼', '═']) {
-                        return if upper { format!("\\{cmd}{}", arg(&lim)) } else { format!("\\{cmd}[{}]{{}}", lim.trim()) };
-                    }
+                if let Some(cmd) =
+                    arrow(text.trim()).filter(|_| text.trim().chars().count() > 0 && text.trim() != "=")
+                    && text.trim().starts_with(['⟶', '⟵', '⟷', '⟹', '⟸', '⟺', '⟼', '═'])
+                {
+                    return if upper {
+                        format!("\\{cmd}{}", arg(&lim))
+                    } else {
+                        format!("\\{cmd}[{}]{{}}", lim.trim())
+                    };
                 }
             }
         }
         let base = base_node.map(|b| self.row(b)).unwrap_or_default();
         let b = base.trim();
-        const BIG: [&str; 12] = ["sum", "prod", "coprod", "bigcup", "bigcap", "bigvee", "bigwedge", "bigoplus", "bigotimes", "bigodot", "biguplus", "bigsqcup"];
+        const BIG: [&str; 12] = [
+            "sum",
+            "prod",
+            "coprod",
+            "bigcup",
+            "bigcap",
+            "bigvee",
+            "bigwedge",
+            "bigoplus",
+            "bigotimes",
+            "bigodot",
+            "biguplus",
+            "bigsqcup",
+        ];
         let name = b.strip_prefix('\\').unwrap_or("");
         let operator = !name.is_empty()
-            && (function_command(name).is_some() || name.starts_with("operatorname") || BIG.contains(&name) || matches!(name, "lim" | "max" | "min" | "sup" | "inf" | "limsup" | "liminf"));
+            && (function_command(name).is_some()
+                || name.starts_with("operatorname")
+                || BIG.contains(&name)
+                || matches!(name, "lim" | "max" | "min" | "sup" | "inf" | "limsup" | "liminf"));
         if operator {
             return format!("{b}{}{}", if upper { "^" } else { "_" }, arg(&lim));
         }
@@ -1046,21 +1118,33 @@ mod tests {
 
     #[test]
     fn basics() {
-        assert_eq!(tex("<m:sSup><m:e><m:r><m:t>x</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup>"), "x^{2}");
-        assert_eq!(tex("<m:f><m:num><m:r><m:t>a</m:t></m:r></m:num><m:den><m:r><m:t>b</m:t></m:r></m:den></m:f>"), "\\frac{a}{b}");
+        assert_eq!(
+            tex("<m:sSup><m:e><m:r><m:t>x</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup>"),
+            "x^{2}"
+        );
+        assert_eq!(
+            tex("<m:f><m:num><m:r><m:t>a</m:t></m:r></m:num><m:den><m:r><m:t>b</m:t></m:r></m:den></m:f>"),
+            "\\frac{a}{b}"
+        );
         assert_eq!(tex("<m:r><m:t>α≤β</m:t></m:r>"), "\\alpha\\le\\beta");
         assert_eq!(tex("<m:r><m:t>𝔸ℝx</m:t></m:r>"), "\\mathbb{AR}x");
         assert_eq!(tex("<m:r><m:rPr><m:nor/></m:rPr><m:t>速度 v</m:t></m:r>"), "\\text{速度 v}");
         assert_eq!(
-            tex("<m:d><m:e><m:m><m:mr><m:e><m:r><m:t>1</m:t></m:r></m:e><m:e><m:r><m:t>0</m:t></m:r></m:e></m:mr></m:m></m:e></m:d>"),
+            tex(
+                "<m:d><m:e><m:m><m:mr><m:e><m:r><m:t>1</m:t></m:r></m:e><m:e><m:r><m:t>0</m:t></m:r></m:e></m:mr></m:m></m:e></m:d>"
+            ),
             "\\begin{pmatrix}1 & 0\\end{pmatrix}"
         );
         assert_eq!(
-            tex("<m:func><m:fName><m:r><m:rPr><m:nor/></m:rPr><m:t>sin</m:t></m:r></m:fName><m:e><m:r><m:t>x</m:t></m:r></m:e></m:func>"),
+            tex(
+                "<m:func><m:fName><m:r><m:rPr><m:nor/></m:rPr><m:t>sin</m:t></m:r></m:fName><m:e><m:r><m:t>x</m:t></m:r></m:e></m:func>"
+            ),
             "\\sin x"
         );
         assert_eq!(
-            tex("<m:nary><m:naryPr><m:chr m:val=\"∑\"/></m:naryPr><m:sub><m:r><m:t>i=1</m:t></m:r></m:sub><m:sup><m:r><m:t>n</m:t></m:r></m:sup><m:e><m:r><m:t>a</m:t></m:r></m:e></m:nary>"),
+            tex(
+                "<m:nary><m:naryPr><m:chr m:val=\"∑\"/></m:naryPr><m:sub><m:r><m:t>i=1</m:t></m:r></m:sub><m:sup><m:r><m:t>n</m:t></m:r></m:sup><m:e><m:r><m:t>a</m:t></m:r></m:e></m:nary>"
+            ),
             "\\sum_{i=1}^{n} a"
         );
         assert_eq!(tex("<m:r><m:t>a≠\u{200B}b</m:t></m:r>"), "a\\ne b");

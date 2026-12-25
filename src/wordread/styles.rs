@@ -66,20 +66,21 @@ pub struct RunProps {
 impl RunProps {
     pub fn parse(rpr: Node) -> Self {
         let underline = wchild(rpr, "u").map(|u| wattr(u, "val").is_none_or(|v| v != "none"));
-        let vert = wval(rpr, "vertAlign").map(|v| match v {
-            "superscript" => Vert::Super,
-            "subscript" => Vert::Sub,
-            _ => Vert::Baseline,
-        })
-        // LibreOffice writes raised or lowered text as a position shift.
-        .or_else(|| {
-            let pos: i32 = wval(rpr, "position")?.parse().ok()?;
-            Some(match pos {
-                p if p > 0 => Vert::Super,
-                p if p < 0 => Vert::Sub,
+        let vert = wval(rpr, "vertAlign")
+            .map(|v| match v {
+                "superscript" => Vert::Super,
+                "subscript" => Vert::Sub,
                 _ => Vert::Baseline,
             })
-        });
+            // LibreOffice writes raised or lowered text as a position shift.
+            .or_else(|| {
+                let pos: i32 = wval(rpr, "position")?.parse().ok()?;
+                Some(match pos {
+                    p if p > 0 => Vert::Super,
+                    p if p < 0 => Vert::Sub,
+                    _ => Vert::Baseline,
+                })
+            });
         let highlight = wval(rpr, "highlight").map(|v| v != "none").or_else(|| {
             let shd = wchild(rpr, "shd")?;
             let fill = wattr(shd, "fill").unwrap_or("auto");
@@ -199,17 +200,36 @@ pub struct Styles {
 
 /// `Heading 1`, `heading1`, `标题 1`, `Überschrift 1` … → 1.
 fn heading_level(name: &str) -> Option<u8> {
-    let n: String = name.chars().filter(|c| !c.is_whitespace() && *c != '_' && *c != '-').collect::<String>().to_lowercase();
+    let n: String = name
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '_' && *c != '-')
+        .collect::<String>()
+        .to_lowercase();
     for prefix in [
-        "heading", "标题", "標題", "titre", "überschrift", "uberschrift", "titolo", "título", "titulo",
-        "заголовок", "見出し", "제목", "kop", "rubrik", "nagłówek", "otsikko", "overskrift", "nadpis",
+        "heading",
+        "标题",
+        "標題",
+        "titre",
+        "überschrift",
+        "uberschrift",
+        "titolo",
+        "título",
+        "titulo",
+        "заголовок",
+        "見出し",
+        "제목",
+        "kop",
+        "rubrik",
+        "nagłówek",
+        "otsikko",
+        "overskrift",
+        "nadpis",
     ] {
-        if let Some(rest) = n.strip_prefix(prefix) {
-            if let Ok(level) = rest.parse::<u8>() {
-                if (1..=9).contains(&level) {
-                    return Some(level);
-                }
-            }
+        if let Some(rest) = n.strip_prefix(prefix)
+            && let Ok(level) = rest.parse::<u8>()
+            && (1..=9).contains(&level)
+        {
+            return Some(level);
         }
     }
     None
@@ -227,15 +247,43 @@ fn name_role(id: &str, name: &str) -> Option<Role> {
     } else if any(&["subtitle", "副标题", "副標題", "untertitel", "sous-titre"]) {
         Role::Subtitle
     } else if any(&[
-        "sourcecode", "code", "codeblock", "htmlpreformatted", "preformattedtext", "代码", "程序代码", "verbatim",
-        "plaintext", "macrotext", "纯文本",
+        "sourcecode",
+        "code",
+        "codeblock",
+        "htmlpreformatted",
+        "preformattedtext",
+        "代码",
+        "程序代码",
+        "verbatim",
+        "plaintext",
+        "macrotext",
+        "纯文本",
     ]) {
         Role::Code
-    } else if any(&["quote", "intensequote", "blocktext", "引用", "明显引用", "zitat", "quotations", "blockquote", "blockquotation", "citation"]) {
+    } else if any(&[
+        "quote",
+        "intensequote",
+        "blocktext",
+        "引用",
+        "明显引用",
+        "zitat",
+        "quotations",
+        "blockquote",
+        "blockquotation",
+        "citation",
+    ]) {
         Role::Quote
     } else if any(&[
-        "caption", "题注", "題注", "imagecaption", "tablecaption", "figurecaption", "beschriftung", "légende",
-        "图片标题", "表格标题",
+        "caption",
+        "题注",
+        "題注",
+        "imagecaption",
+        "tablecaption",
+        "figurecaption",
+        "beschriftung",
+        "légende",
+        "图片标题",
+        "表格标题",
     ]) {
         Role::Caption
     } else if norm.starts_with("toc") && norm[3..].parse::<u8>().is_ok()
@@ -276,13 +324,29 @@ fn char_role(id: &str, name: &str) -> Option<CharRole> {
     } else if any(&["emphasis", "强调", "subtleemphasis", "不明显强调", "italicchar"]) {
         CharRole::Emphasis
     } else if any(&[
-        "inlinecode", "htmlcode", "codechar", "verbatimchar", "sourcecodechar", "htmlkeyboard", "htmltypewriter",
-        "htmlsample", "htmlvariable", "代码字符", "sourcetext",
+        "inlinecode",
+        "htmlcode",
+        "codechar",
+        "verbatimchar",
+        "sourcecodechar",
+        "htmlkeyboard",
+        "htmltypewriter",
+        "htmlsample",
+        "htmlvariable",
+        "代码字符",
+        "sourcetext",
     ]) {
         CharRole::Code
     } else if any(&["hyperlink", "超链接", "internetlink", "internet link", "followedhyperlink"]) {
         CharRole::Hyperlink
-    } else if any(&["footnotereference", "endnotereference", "脚注引用", "尾注引用", "footnoteanchor", "endnoteanchor"]) {
+    } else if any(&[
+        "footnotereference",
+        "endnotereference",
+        "脚注引用",
+        "尾注引用",
+        "footnoteanchor",
+        "endnoteanchor",
+    ]) {
         CharRole::NoteReference
     } else {
         return None;
@@ -294,9 +358,8 @@ impl Styles {
         let mut out = Styles::default();
         let Some(doc) = xml.and_then(|x| roxmltree::Document::parse(x).ok()) else { return out };
         let root = doc.root_element();
-        if let Some(rpr) = wchild(root, "docDefaults")
-            .and_then(|d| wchild(d, "rPrDefault"))
-            .and_then(|d| wchild(d, "rPr"))
+        if let Some(rpr) =
+            wchild(root, "docDefaults").and_then(|d| wchild(d, "rPrDefault")).and_then(|d| wchild(d, "rPr"))
         {
             out.default_run = RunProps::parse(rpr);
         }
@@ -326,11 +389,13 @@ impl Styles {
                     style.indent_left = twips(ind, "left").or_else(|| twips(ind, "start"));
                 }
                 if let Some(b) = wchild(ppr, "pBdr") {
-                    style.border_bottom = wchild(b, "bottom").is_some_and(|e| wattr(e, "val") != Some("none"));
+                    style.border_bottom =
+                        wchild(b, "bottom").is_some_and(|e| wattr(e, "val") != Some("none"));
                     style.border_left = wchild(b, "left").is_some_and(|e| wattr(e, "val") != Some("none"));
                 }
                 style.shaded = wchild(ppr, "shd").is_some_and(|s| {
-                    wattr(s, "fill").is_some_and(|f| !f.eq_ignore_ascii_case("auto") && !f.eq_ignore_ascii_case("FFFFFF"))
+                    wattr(s, "fill")
+                        .is_some_and(|f| !f.eq_ignore_ascii_case("auto") && !f.eq_ignore_ascii_case("FFFFFF"))
                 });
                 style.jc = wval(ppr, "jc").map(str::to_owned);
             }
@@ -363,10 +428,10 @@ impl Styles {
     /// Paragraph role from the style chain (nearest recognisable wins).
     pub fn role(&self, id: Option<&str>) -> Role {
         let chain = self.chain(id);
-        if chain.is_empty() {
-            if let Some(id) = id {
-                return name_role(id, id).unwrap_or(Role::Normal);
-            }
+        if chain.is_empty()
+            && let Some(id) = id
+        {
+            return name_role(id, id).unwrap_or(Role::Normal);
         }
         for s in &chain {
             if let Some(r) = name_role(&s.id, &s.name) {
@@ -458,7 +523,9 @@ fn parse_level(l: Node) -> Level {
         format: wval(l, "numFmt").unwrap_or("decimal").to_owned(),
         text: wval(l, "lvlText").unwrap_or("").to_owned(),
         start: wval(l, "start").and_then(|v| v.parse().ok()).unwrap_or(1),
-        indent_left: wchild(l, "pPr").and_then(|p| wchild(p, "ind")).and_then(|i| twips(i, "left").or_else(|| twips(i, "start"))),
+        indent_left: wchild(l, "pPr")
+            .and_then(|p| wchild(p, "ind"))
+            .and_then(|i| twips(i, "left").or_else(|| twips(i, "start"))),
         style: wval(l, "pStyle").map(str::to_owned),
     }
 }

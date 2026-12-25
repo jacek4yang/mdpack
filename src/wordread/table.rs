@@ -2,10 +2,10 @@
 
 use roxmltree::Node;
 
+use super::Severity;
 use super::convert::{Converter, Para, equation_number};
 use super::inline::{self, Mode, Piece};
 use super::styles::{Role, is_w, toggle, wattr, wchild, wval};
-use super::Severity;
 use crate::Result;
 
 #[derive(Debug)]
@@ -33,7 +33,9 @@ fn unwrap_into<'a, 'i>(n: Node<'a, 'i>, tag: &str, accept: bool, out: &mut Vec<N
                     unwrap_into(content, tag, accept, out);
                 }
             }
-            "customXml" | "ins" | "moveTo" if accept || c.tag_name().name() == "customXml" => unwrap_into(c, tag, accept, out),
+            "customXml" | "ins" | "moveTo" if accept || c.tag_name().name() == "customXml" => {
+                unwrap_into(c, tag, accept, out)
+            }
             "del" | "moveFrom" if !accept => unwrap_into(c, tag, accept, out),
             _ => {}
         }
@@ -73,7 +75,11 @@ impl<'d> Converter<'d> {
         if rows.is_empty() {
             return Ok(String::new());
         }
-        let ncols = rows.iter().map(|r| r.cells.iter().map(|c| c.col + c.colspan).max().unwrap_or(0)).max().unwrap_or(0);
+        let ncols = rows
+            .iter()
+            .map(|r| r.cells.iter().map(|c| c.col + c.colspan).max().unwrap_or(0))
+            .max()
+            .unwrap_or(0);
         // A numbered display equation laid out as a one-row table.
         if rows.len() == 1 {
             if let Some(md) = self.equation_table(&rows[0])? {
@@ -88,8 +94,11 @@ impl<'d> Converter<'d> {
         }
         // Analyse every cell's paragraphs once.
         let mut analysed: Vec<Vec<Vec<Para>>> = Vec::new();
-        let mut simple = rows.iter().all(|r| r.cells.iter().all(|c| c.colspan == 1 && c.rowspan == 1 && !c.merged))
-            && rows.iter().all(|r| r.cells.len() == ncols && r.cells.iter().enumerate().all(|(k, c)| c.col == k));
+        let mut simple =
+            rows.iter().all(|r| r.cells.iter().all(|c| c.colspan == 1 && c.rowspan == 1 && !c.merged))
+                && rows
+                    .iter()
+                    .all(|r| r.cells.len() == ncols && r.cells.iter().enumerate().all(|(k, c)| c.col == k));
         for row in &rows {
             let mut cells = Vec::new();
             for cell in &row.cells {
@@ -131,7 +140,8 @@ impl<'d> Converter<'d> {
         let mut rows: Vec<Row> = Vec::new();
         for (ri, tr) in trs.iter().enumerate() {
             let trpr = wchild(*tr, "trPr");
-            let before: usize = trpr.and_then(|t| wval(t, "gridBefore")).and_then(|v| v.parse().ok()).unwrap_or(0);
+            let before: usize =
+                trpr.and_then(|t| wval(t, "gridBefore")).and_then(|v| v.parse().ok()).unwrap_or(0);
             let header = trpr.and_then(|t| toggle(t, "tblHeader")).unwrap_or(false);
             let mut tcs = Vec::new();
             unwrap_into(*tr, "tc", accept, &mut tcs);
@@ -139,9 +149,17 @@ impl<'d> Converter<'d> {
             let mut cells = Vec::new();
             for tc in tcs {
                 let tcpr = wchild(tc, "tcPr");
-                let span: usize = tcpr.and_then(|t| wval(t, "gridSpan")).and_then(|v| v.parse().ok()).unwrap_or(1).clamp(1, 64);
-                let vmerge = tcpr.and_then(|t| wchild(t, "vMerge")).map(|v| wattr(v, "val").unwrap_or("continue").to_owned());
-                let hmerge = tcpr.and_then(|t| wchild(t, "hMerge")).map(|v| wattr(v, "val").unwrap_or("continue").to_owned());
+                let span: usize = tcpr
+                    .and_then(|t| wval(t, "gridSpan"))
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(1)
+                    .clamp(1, 64);
+                let vmerge = tcpr
+                    .and_then(|t| wchild(t, "vMerge"))
+                    .map(|v| wattr(v, "val").unwrap_or("continue").to_owned());
+                let hmerge = tcpr
+                    .and_then(|t| wchild(t, "hMerge"))
+                    .map(|v| wattr(v, "val").unwrap_or("continue").to_owned());
                 let mut nodes: Vec<Node> = Vec::new();
                 cell_blocks(tc, accept, &mut nodes);
                 if hmerge.as_deref() == Some("continue") {
@@ -198,7 +216,11 @@ impl<'d> Converter<'d> {
                 if tex.is_some() || !text.trim().is_empty() || cell.nodes.iter().any(|n| !is_w(*n, "p")) {
                     return Ok(None);
                 }
-                let math = cell.nodes.iter().flat_map(|n| n.descendants()).find(|d| matches!(d.tag_name().name(), "oMathPara" | "oMath"));
+                let math = cell
+                    .nodes
+                    .iter()
+                    .flat_map(|n| n.descendants())
+                    .find(|d| matches!(d.tag_name().name(), "oMathPara" | "oMath"));
                 let math = math.map(|m| {
                     // Prefer the paragraph-level container.
                     m.ancestors().find(|a| a.tag_name().name() == "oMathPara").unwrap_or(m)
@@ -212,7 +234,12 @@ impl<'d> Converter<'d> {
                     return Ok(None);
                 }
                 number = Some(n);
-            } else if !text.trim().is_empty() || cell.nodes.iter().any(|n| n.descendants().any(|d| matches!(d.tag_name().name(), "drawing" | "pict"))) {
+            } else if !text.trim().is_empty()
+                || cell
+                    .nodes
+                    .iter()
+                    .any(|n| n.descendants().any(|d| matches!(d.tag_name().name(), "drawing" | "pict")))
+            {
                 return Ok(None);
             }
         }
@@ -271,10 +298,13 @@ impl<'d> Converter<'d> {
             .collect();
         for (ri, row) in cells.iter().enumerate() {
             let header = ri == 0;
-            let texts: Vec<String> = (0..ncols).map(|k| row.get(k).map(|c| self.cell_markdown(c, header)).unwrap_or_default()).collect();
+            let texts: Vec<String> = (0..ncols)
+                .map(|k| row.get(k).map(|c| self.cell_markdown(c, header)).unwrap_or_default())
+                .collect();
             lines.push(format!("| {} |", texts.join(" | ")));
             if ri == 0 {
-                lines.push(format!("|{}|", align.iter().map(|a| a.to_string()).collect::<Vec<_>>().join("|")));
+                lines
+                    .push(format!("|{}|", align.iter().map(|a| a.to_string()).collect::<Vec<_>>().join("|")));
             }
         }
         let _ = rows;
@@ -335,7 +365,10 @@ impl<'d> Converter<'d> {
         };
         let flush_code = |cur: &mut String, code: &mut Vec<String>| {
             if !code.is_empty() {
-                let body: Vec<String> = code.drain(..).map(|l| if l.is_empty() { "&#x20;".into() } else { inline::html_escape(&l) }).collect();
+                let body: Vec<String> = code
+                    .drain(..)
+                    .map(|l| if l.is_empty() { "&#x20;".into() } else { inline::html_escape(&l) })
+                    .collect();
                 cur.push_str("<pre><code>");
                 cur.push_str(&body.join("\n"));
                 cur.push_str("</code></pre>");
@@ -373,7 +406,10 @@ impl<'d> Converter<'d> {
             flush_code(&mut cur, &mut code);
             let mut text = inline::render_html(&p.line.segs);
             if let Some(checked) = p.line.checkbox {
-                text = format!("<input type=\"checkbox\"{} disabled> {text}", if checked { " checked" } else { "" });
+                text = format!(
+                    "<input type=\"checkbox\"{} disabled> {text}",
+                    if checked { " checked" } else { "" }
+                );
             }
             if let Role::Heading(_) = p.role {
                 text = format!("<strong>{text}</strong>");

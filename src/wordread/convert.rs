@@ -72,10 +72,10 @@ impl Line {
             return;
         }
         for s in &mut self.segs {
-            if let Piece::Raw { md, .. } = &mut s.piece {
-                if let Some((_, plain)) = self.zoomed.iter().find(|(z, _)| z == md) {
-                    *md = plain.clone();
-                }
+            if let Piece::Raw { md, .. } = &mut s.piece
+                && let Some((_, plain)) = self.zoomed.iter().find(|(z, _)| z == md)
+            {
+                *md = plain.clone();
             }
         }
     }
@@ -133,20 +133,13 @@ impl Para {
 /// The text beside a display equation once an equation number such as
 /// `(1)` or `（2.3）` is taken out.
 fn strip_number(text: &str) -> Option<String> {
-    if equation_number(text).is_some() {
-        Some(String::new())
-    } else {
-        Some(text.to_owned())
-    }
+    if equation_number(text).is_some() { Some(String::new()) } else { Some(text.to_owned()) }
 }
 
 /// An equation number such as `(1)` or `（2-3）`.
 pub(super) fn equation_number(text: &str) -> Option<String> {
     let t = text.trim();
-    let inner = t
-        .strip_prefix(['(', '（'])
-        .and_then(|r| r.strip_suffix([')', '）']))?
-        .trim();
+    let inner = t.strip_prefix(['(', '（']).and_then(|r| r.strip_suffix([')', '）']))?.trim();
     let ok = !inner.is_empty()
         && inner.len() <= 12
         && inner.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '–'))
@@ -225,7 +218,16 @@ impl Out {
     }
 
     fn plain(&mut self, text: String, kind: Kind) {
-        self.push(Chunk { nest: String::new(), quote: 0, group: 0, first: String::new(), rest: String::new(), text, tight: false, kind });
+        self.push(Chunk {
+            nest: String::new(),
+            quote: 0,
+            group: 0,
+            first: String::new(),
+            rest: String::new(),
+            text,
+            tight: false,
+            kind,
+        });
     }
 
     fn separate(&mut self) {
@@ -369,19 +371,21 @@ impl<'d> Converter<'d> {
     /// Heading anchors, comments and whether a Title paragraph exists.
     fn scan_document(&mut self) {
         let doc = self.doc;
-        if let Some((_, xml)) = &doc.comments {
-            if let Ok(tree) = roxmltree::Document::parse(xml) {
-                for c in tree.root_element().children().filter(|n| is_w(*n, "comment")) {
-                    let id = wattr(c, "id").unwrap_or("").to_owned();
-                    let author = wattr(c, "author").unwrap_or("").to_owned();
-                    let text: Vec<String> = c
-                        .descendants()
-                        .filter(|n| is_w(*n, "p"))
-                        .map(|p| p.descendants().filter(|t| is_w(*t, "t")).filter_map(|t| t.text()).collect::<String>())
-                        .collect();
-                    let text = text.join(" ");
-                    self.comments.insert(id, if author.is_empty() { text } else { format!("{author}: {text}") });
-                }
+        if let Some((_, xml)) = &doc.comments
+            && let Ok(tree) = roxmltree::Document::parse(xml)
+        {
+            for c in tree.root_element().children().filter(|n| is_w(*n, "comment")) {
+                let id = wattr(c, "id").unwrap_or("").to_owned();
+                let author = wattr(c, "author").unwrap_or("").to_owned();
+                let text: Vec<String> = c
+                    .descendants()
+                    .filter(|n| is_w(*n, "p"))
+                    .map(|p| {
+                        p.descendants().filter(|t| is_w(*t, "t")).filter_map(|t| t.text()).collect::<String>()
+                    })
+                    .collect();
+                let text = text.join(" ");
+                self.comments.insert(id, if author.is_empty() { text } else { format!("{author}: {text}") });
             }
         }
         let Ok(tree) = roxmltree::Document::parse(&doc.xml) else { return };
@@ -394,7 +398,9 @@ impl<'d> Converter<'d> {
                 if is_w(sib, "bookmarkEnd") && wattr(sib, "id") == Some(id) {
                     break;
                 }
-                if let Some(r) = sib.descendants().find(|d| is_w(*d, "footnoteReference") || is_w(*d, "endnoteReference")) {
+                if let Some(r) =
+                    sib.descendants().find(|d| is_w(*d, "footnoteReference") || is_w(*d, "endnoteReference"))
+                {
                     let kind = if is_w(r, "footnoteReference") { NoteKind::Foot } else { NoteKind::End };
                     if let Some(nid) = wattr(r, "id") {
                         self.note_bookmarks.insert(name.to_owned(), (kind, nid.to_owned()));
@@ -409,7 +415,8 @@ impl<'d> Converter<'d> {
             if role == Role::Title {
                 title = true;
             }
-            let outline = wchild(p, "pPr").and_then(|ppr| wval(ppr, "outlineLvl")).and_then(|v| v.parse::<u8>().ok());
+            let outline =
+                wchild(p, "pPr").and_then(|ppr| wval(ppr, "outlineLvl")).and_then(|v| v.parse::<u8>().ok());
             if !matches!(role, Role::Heading(_) | Role::Title) && !outline.is_some_and(|l| l < 9) {
                 continue;
             }
@@ -462,7 +469,11 @@ impl<'d> Converter<'d> {
                 Role::Author => {
                     let t = text(*n);
                     if authors.is_empty() {
-                        authors = t.split(['　', ',', '，', ';', '；']).map(|a| a.trim().to_owned()).filter(|a| !a.is_empty()).collect();
+                        authors = t
+                            .split(['　', ',', '，', ';', '；'])
+                            .map(|a| a.trim().to_owned())
+                            .filter(|a| !a.is_empty())
+                            .collect();
                     } else if date.is_none() {
                         date = Some(t);
                     }
@@ -471,9 +482,15 @@ impl<'d> Converter<'d> {
                 Role::Abstract => {
                     let t = text(*n);
                     let (label, rest) = t.split_once(['：', ':']).unwrap_or(("", t.as_str()));
-                    let label: String = label.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_lowercase();
-                    if matches!(label.as_str(), "关键词" | "关键字" | "keywords" | "keyword" | "key words") {
-                        keywords = rest.split(['；', ';', ',', '，', '、']).map(|k| k.trim().to_owned()).filter(|k| !k.is_empty()).collect();
+                    let label: String =
+                        label.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_lowercase();
+                    if matches!(label.as_str(), "关键词" | "关键字" | "keywords" | "keyword" | "key words")
+                    {
+                        keywords = rest
+                            .split(['；', ';', ',', '，', '、'])
+                            .map(|k| k.trim().to_owned())
+                            .filter(|k| !k.is_empty())
+                            .collect();
                     } else if matches!(label.as_str(), "摘要" | "abstract" | "summary") {
                         abstract_.push(rest.trim().to_owned());
                     } else {
@@ -617,13 +634,20 @@ impl<'d> Converter<'d> {
                     }
                 }
             }
-            "sectPr" | "bookmarkStart" | "bookmarkEnd" | "proofErr" | "permStart" | "permEnd" | "commentRangeStart"
-            | "commentRangeEnd" | "tblPr" | "tblGrid" | "trPr" | "tcPr" | "pPr" => {}
-            "altChunk" => self.issue(Severity::Lossy, "an imported document chunk (altChunk) was left out", None),
+            "sectPr" | "bookmarkStart" | "bookmarkEnd" | "proofErr" | "permStart" | "permEnd"
+            | "commentRangeStart" | "commentRangeEnd" | "tblPr" | "tblGrid" | "trPr" | "tcPr" | "pPr" => {}
+            "altChunk" => {
+                self.issue(Severity::Lossy, "an imported document chunk (altChunk) was left out", None)
+            }
             other => {
-                let text: String = n.descendants().filter(|t| is_w(*t, "t")).filter_map(|t| t.text()).collect();
+                let text: String =
+                    n.descendants().filter(|t| is_w(*t, "t")).filter_map(|t| t.text()).collect();
                 if !text.trim().is_empty() {
-                    self.issue(Severity::Lossy, format!("unknown element w:{other} was left out"), Some(text.chars().take(24).collect()));
+                    self.issue(
+                        Severity::Lossy,
+                        format!("unknown element w:{other} was left out"),
+                        Some(text.chars().take(24).collect()),
+                    );
                 }
             }
         }
@@ -666,11 +690,16 @@ impl<'d> Converter<'d> {
             .unwrap_or(0);
         let base_indent = styles.para_indent(style.as_deref()).unwrap_or(0);
         let border = ppr.and_then(|x| wchild(x, "pBdr"));
-        let has = |side: &str| border.and_then(|b| wchild(b, side)).is_some_and(|e| wattr(e, "val").is_some_and(|v| v != "none" && v != "nil"));
+        let has = |side: &str| {
+            border
+                .and_then(|b| wchild(b, side))
+                .is_some_and(|e| wattr(e, "val").is_some_and(|v| v != "none" && v != "nil"))
+        };
         let border_bottom = has("bottom") || styles.para_flag(style.as_deref(), |s| s.border_bottom);
         let border_left = has("left") || styles.para_flag(style.as_deref(), |s| s.border_left);
         let jc = ppr.and_then(|x| wval(x, "jc")).map(str::to_owned);
-        let page_break_before = ppr.and_then(|x| super::styles::toggle(x, "pageBreakBefore")).unwrap_or(false);
+        let page_break_before =
+            ppr.and_then(|x| super::styles::toggle(x, "pageBreakBefore")).unwrap_or(false);
         let para_run = styles.para_run(style.as_deref());
         let mut line = Line::default();
         self.inline_children(p, &mut line, para_run)?;
@@ -681,7 +710,18 @@ impl<'d> Converter<'d> {
             }
         }
         trim_segs(&mut line.segs);
-        Ok(Para { role, style, num, indent, base_indent, line, border_bottom, border_left, jc, page_break_before })
+        Ok(Para {
+            role,
+            style,
+            num,
+            indent,
+            base_indent,
+            line,
+            border_bottom,
+            border_left,
+            jc,
+            page_break_before,
+        })
     }
 
     fn paragraph_block(&mut self, p: Node, next: Option<Node>, out: &mut Out) -> Result<()> {
@@ -715,14 +755,18 @@ impl<'d> Converter<'d> {
         }
         let blank = para.line.is_blank();
         if blank {
-            if para.role == Role::Code {
-                if let Some(code) = &mut out.code {
-                    code.lines.push(String::new());
-                    return Ok(());
-                }
+            if para.role == Role::Code
+                && let Some(code) = &mut out.code
+            {
+                code.lines.push(String::new());
+                return Ok(());
             }
             self.flush_code(out);
-            if para.role == Role::Rule || (para.border_bottom && para.line.floating.is_empty() && !matches!(para.role, Role::Heading(_) | Role::Title)) {
+            if para.role == Role::Rule
+                || (para.border_bottom
+                    && para.line.floating.is_empty()
+                    && !matches!(para.role, Role::Heading(_) | Role::Title))
+            {
                 out.list.clear();
                 out.plain("---".into(), Kind::Other);
             } else {
@@ -736,7 +780,10 @@ impl<'d> Converter<'d> {
             }
             return Ok(());
         }
-        if self.skip_front && !self.seen_heading && matches!(para.role, Role::Title | Role::Subtitle | Role::Author | Role::Abstract) {
+        if self.skip_front
+            && !self.seen_heading
+            && matches!(para.role, Role::Title | Role::Subtitle | Role::Author | Role::Abstract)
+        {
             return Ok(());
         }
         match para.role {
@@ -745,7 +792,8 @@ impl<'d> Converter<'d> {
                 self.flush_code(out);
                 out.list.clear();
                 let level = (level + self.heading_offset).clamp(1, 6) as usize;
-                let text = inline::escape_line_starts(&inline::render(&para.line.segs, Mode::Heading)).replace('\n', " ");
+                let text = inline::escape_line_starts(&inline::render(&para.line.segs, Mode::Heading))
+                    .replace('\n', " ");
                 out.plain(format!("{} {}", "#".repeat(level), text.trim()), Kind::Other);
                 self.counts.headings += 1;
                 self.after(para.line, out);
@@ -768,7 +816,9 @@ impl<'d> Converter<'d> {
             Place::None => (self.quote_depth(&para), String::new()),
             Place::Continuation { prefix, quote } if *quote > 0 => (*quote, prefix.clone()),
             // Items of a list inside a quote carry the quote style.
-            Place::Item { .. } | Place::Continuation { .. } => (u8::from(para.role == Role::Quote), String::new()),
+            Place::Item { .. } | Place::Continuation { .. } => {
+                (u8::from(para.role == Role::Quote), String::new())
+            }
         };
         if para.is_code() {
             let prefix = if nest.is_empty() { place.content_prefix() } else { String::new() };
@@ -776,10 +826,21 @@ impl<'d> Converter<'d> {
                 // A list item whose text is code: an item holding a code block.
                 self.push_item(&para, &place, String::new(), quote, out);
             }
-            let same = out.code.as_ref().is_some_and(|c| c.prefix == prefix && c.nest == nest && c.quote == quote && (quote == 0 || c.group == out.group));
+            let same = out.code.as_ref().is_some_and(|c| {
+                c.prefix == prefix
+                    && c.nest == nest
+                    && c.quote == quote
+                    && (quote == 0 || c.group == out.group)
+            });
             if !same {
                 self.flush_code(out);
-                let group = if quote > 0 && out.quote_open { out.group } else if quote > 0 { out.group + 1 } else { 0 };
+                let group = if quote > 0 && out.quote_open {
+                    out.group
+                } else if quote > 0 {
+                    out.group + 1
+                } else {
+                    0
+                };
                 out.code = Some(Code { nest: nest.clone(), lines: Vec::new(), quote, group, prefix });
             }
             let text = para.line.code.replace('\r', "");
@@ -822,17 +883,27 @@ impl<'d> Converter<'d> {
             para.line.unzoom();
         }
         let mut text = inline::escape_line_starts(&inline::render(&para.line.segs, Mode::Paragraph));
-        if kind == Kind::Figure {
-            if let Some(caption) = out.caption.take() {
-                text = set_alt(&text, &caption);
-            }
+        if kind == Kind::Figure
+            && let Some(caption) = out.caption.take()
+        {
+            text = set_alt(&text, &caption);
         }
-        if quote > 0 && matches!(place, Place::None) {
-            if let Some(alert) = alert_label(&para) {
-                out.push(Chunk { nest: String::new(), quote, group: 0, first: String::new(), rest: String::new(), text: format!("[!{alert}]"), tight: false, kind: Kind::Other });
-                out.alert_next = true;
-                return Ok(());
-            }
+        if quote > 0
+            && matches!(place, Place::None)
+            && let Some(alert) = alert_label(&para)
+        {
+            out.push(Chunk {
+                nest: String::new(),
+                quote,
+                group: 0,
+                first: String::new(),
+                rest: String::new(),
+                text: format!("[!{alert}]"),
+                tight: false,
+                kind: Kind::Other,
+            });
+            out.alert_next = true;
+            return Ok(());
         }
         self.counts.paragraphs += 1;
         self.place_block(&para, &place, text, quote, kind, out);
@@ -850,18 +921,53 @@ impl<'d> Converter<'d> {
         }
     }
 
-    fn place_block(&mut self, para: &Para, place: &Place, text: String, quote: u8, kind: Kind, out: &mut Out) {
+    fn place_block(
+        &mut self,
+        para: &Para,
+        place: &Place,
+        text: String,
+        quote: u8,
+        kind: Kind,
+        out: &mut Out,
+    ) {
         match place {
             Place::Item { .. } => self.push_item(para, place, text, quote, out),
             Place::Continuation { prefix, quote: nested } if *nested > 0 => {
-                out.push(Chunk { nest: prefix.clone(), quote, group: 0, first: String::new(), rest: String::new(), text, tight: false, kind });
+                out.push(Chunk {
+                    nest: prefix.clone(),
+                    quote,
+                    group: 0,
+                    first: String::new(),
+                    rest: String::new(),
+                    text,
+                    tight: false,
+                    kind,
+                });
             }
             Place::Continuation { .. } => {
                 let p = place.content_prefix();
-                out.push(Chunk { nest: String::new(), quote, group: 0, first: p.clone(), rest: p, text, tight: false, kind });
+                out.push(Chunk {
+                    nest: String::new(),
+                    quote,
+                    group: 0,
+                    first: p.clone(),
+                    rest: p,
+                    text,
+                    tight: false,
+                    kind,
+                });
             }
             Place::None => {
-                out.push(Chunk { nest: String::new(), quote, group: 0, first: String::new(), rest: String::new(), text, tight: false, kind });
+                out.push(Chunk {
+                    nest: String::new(),
+                    quote,
+                    group: 0,
+                    first: String::new(),
+                    rest: String::new(),
+                    text,
+                    tight: false,
+                    kind,
+                });
             }
         }
     }
@@ -869,14 +975,34 @@ impl<'d> Converter<'d> {
     fn push_item(&mut self, para: &Para, place: &Place, text: String, quote: u8, out: &mut Out) {
         let Place::Item { parent, marker, separate, fresh } = place else { return };
         if *separate {
-            out.push(Chunk { nest: String::new(), quote, group: 0, first: parent.clone(), rest: parent.clone(), text: "<!-- -->".into(), tight: false, kind: Kind::Other });
+            out.push(Chunk {
+                nest: String::new(),
+                quote,
+                group: 0,
+                first: parent.clone(),
+                rest: parent.clone(),
+                text: "<!-- -->".into(),
+                tight: false,
+                kind: Kind::Other,
+            });
         }
-        let tight = !*separate && !*fresh && out.chunks.last().is_some_and(|c| c.kind == Kind::Item && c.quote == quote);
+        let tight = !*separate
+            && !*fresh
+            && out.chunks.last().is_some_and(|c| c.kind == Kind::Item && c.quote == quote);
         let width = marker.split(' ').next().unwrap_or("-").len() + 1;
         let rest = format!("{parent}{}", " ".repeat(width));
         let body = if text.is_empty() { marker.trim_end().to_owned() } else { format!("{marker}{text}") };
         let _ = para;
-        out.push(Chunk { nest: String::new(), quote, group: 0, first: parent.clone(), rest, text: body, tight, kind: Kind::Item });
+        out.push(Chunk {
+            nest: String::new(),
+            quote,
+            group: 0,
+            first: parent.clone(),
+            rest,
+            text: body,
+            tight,
+            kind: Kind::Item,
+        });
     }
 
     fn flush_code(&mut self, out: &mut Out) {
@@ -891,7 +1017,11 @@ impl<'d> Converter<'d> {
             return;
         }
         let body = code.lines.join("\n");
-        let longest = body.split('\n').map(|l| l.trim_start().chars().take_while(|c| *c == '`').count()).max().unwrap_or(0);
+        let longest = body
+            .split('\n')
+            .map(|l| l.trim_start().chars().take_while(|c| *c == '`').count())
+            .max()
+            .unwrap_or(0);
         let fence = "`".repeat(longest.max(2) + 1);
         let text = format!("{fence}\n{body}\n{fence}");
         let group = code.group;
@@ -900,7 +1030,16 @@ impl<'d> Converter<'d> {
         if quote > 0 && !(out.quote_open && out.group == group) {
             out.quote_open = false;
         }
-        out.push(Chunk { nest: code.nest, quote, group: 0, first: code.prefix.clone(), rest: code.prefix, text, tight: false, kind: Kind::Code });
+        out.push(Chunk {
+            nest: code.nest,
+            quote,
+            group: 0,
+            first: code.prefix.clone(),
+            rest: code.prefix,
+            text,
+            tight: false,
+            kind: Kind::Code,
+        });
     }
 
     /// The indent of one quote level: the Quote style's, else 480 twips.
@@ -947,7 +1086,8 @@ impl<'d> Converter<'d> {
             let eff = if para.is_code() { para.indent - para.base_indent } else { para.indent };
             let step = self.quote_step().max(1);
             let quoted = para.role == Role::Quote || para.is_code();
-            let continuation = (para.role == Role::ListParagraph || eff > 0) && !matches!(para.role, Role::Caption | Role::Figure);
+            let continuation = (para.role == Role::ListParagraph || eff > 0)
+                && !matches!(para.role, Role::Caption | Role::Figure);
             if !continuation {
                 out.list.clear();
                 return Place::None;
@@ -958,7 +1098,13 @@ impl<'d> Converter<'d> {
                 .list
                 .iter()
                 .rev()
-                .find(|l| if quoted && para.role == Role::Quote { l.indent + step * 3 / 4 <= eff } else { l.indent <= eff + 120 })
+                .find(|l| {
+                    if quoted && para.role == Role::Quote {
+                        l.indent + step * 3 / 4 <= eff
+                    } else {
+                        l.indent <= eff + 120
+                    }
+                })
                 .cloned();
             match level {
                 Some(l) => {
@@ -999,7 +1145,9 @@ impl<'d> Converter<'d> {
                 // Word; an instance with a start override restarts the level
                 // the first time it is used.
                 let key_base = self.doc.numbering.abstract_of(id).unwrap_or(id).to_owned();
-                if self.doc.numbering.has_start_override(id, *ilvl) && self.restarted.insert((id.clone(), *ilvl)) {
+                if self.doc.numbering.has_start_override(id, *ilvl)
+                    && self.restarted.insert((id.clone(), *ilvl))
+                {
                     self.counters.remove(&(key_base.clone(), *ilvl));
                 }
                 for deeper in ilvl + 1..10 {
@@ -1007,7 +1155,8 @@ impl<'d> Converter<'d> {
                 }
                 let n = self.counters.entry((key_base, *ilvl)).or_insert(level.start.saturating_sub(1));
                 *n += 1;
-                let bullet_task = !level.ordered() && task.is_none() && level.text.starts_with(['☐', '☑', '□', '■']);
+                let bullet_task =
+                    !level.ordered() && task.is_none() && level.text.starts_with(['☐', '☑', '□', '■']);
                 let _ = bullet_task;
                 (*ilvl, Some(id.clone()), level.ordered(), *n)
             }
@@ -1031,7 +1180,11 @@ impl<'d> Converter<'d> {
                 // is a new list: keep a blank line between them.
                 fresh = top.ordered != ordered;
                 // Two ordered lists in a row would merge in Markdown.
-                if top.ordered && ordered && top.num != num && number == para.num.as_ref().map_or(1, |n| n.2.start) {
+                if top.ordered
+                    && ordered
+                    && top.num != num
+                    && number == para.num.as_ref().map_or(1, |n| n.2.start)
+                {
                     separate = true;
                 }
                 out.list.pop();
@@ -1060,13 +1213,17 @@ impl<'d> Converter<'d> {
     // ----- inline content ---------------------------------------------------
 
     fn visible(&self) -> bool {
-        self.fields.iter().all(|f| f.separated && !matches!(f.kind, FieldKind::Toc | FieldKind::Hidden | FieldKind::NoteRef(_)))
+        self.fields.iter().all(|f| {
+            f.separated && !matches!(f.kind, FieldKind::Toc | FieldKind::Hidden | FieldKind::NoteRef(_))
+        })
     }
 
     /// Whether the fields enclosing the innermost one show their results.
     fn visible_below_top(&self) -> bool {
         let n = self.fields.len().saturating_sub(1);
-        self.fields[..n].iter().all(|f| f.separated && !matches!(f.kind, FieldKind::Toc | FieldKind::Hidden | FieldKind::NoteRef(_)))
+        self.fields[..n].iter().all(|f| {
+            f.separated && !matches!(f.kind, FieldKind::Toc | FieldKind::Hidden | FieldKind::NoteRef(_))
+        })
     }
 
     fn current_link(&self, line: &Line) -> Option<String> {
@@ -1098,7 +1255,8 @@ impl<'d> Converter<'d> {
                         format!("{}{anchor}", r.target)
                     })
                 } else {
-                    wattr(c, "anchor").map(|a| format!("#{}", self.anchors.get(a).cloned().unwrap_or_else(|| a.to_owned())))
+                    wattr(c, "anchor")
+                        .map(|a| format!("#{}", self.anchors.get(a).cloned().unwrap_or_else(|| a.to_owned())))
                 };
                 let inherited = line.link.clone();
                 let saved = std::mem::replace(&mut line.link, target.or(inherited));
@@ -1145,7 +1303,11 @@ impl<'d> Converter<'d> {
                     let checked = cb
                         .children()
                         .find(|x| x.tag_name().name() == "checked")
-                        .and_then(|x| x.attributes().find(|a| a.name() == "val").map(|a| a.value() == "1" || a.value() == "true"))
+                        .and_then(|x| {
+                            x.attributes()
+                                .find(|a| a.name() == "val")
+                                .map(|a| a.value() == "1" || a.value() == "true")
+                        })
                         .unwrap_or(false);
                     if line.segs.iter().all(|s| matches!(&s.piece, Piece::Text(t) if t.trim().is_empty())) {
                         line.checkbox = Some(checked);
@@ -1163,22 +1325,30 @@ impl<'d> Converter<'d> {
                     return Ok(());
                 }
                 let display = c.tag_name().name() == "oMathPara";
-                match omml_to_tex(c) {
-                    Some(tex) => self.push_math(line, tex, display),
-                    None => {}
+                if let Some(tex) = omml_to_tex(c) {
+                    self.push_math(line, tex, display)
                 }
             }
             "AlternateContent" => {
                 let choice = c.children().find(|x| x.tag_name().name() == "Choice");
                 let fallback = c.children().find(|x| x.tag_name().name() == "Fallback");
-                let use_fallback = choice.is_some_and(|ch| unrepresentable(ch)) && fallback.is_some_and(|f| has_picture(f));
+                let use_fallback =
+                    choice.is_some_and(|ch| unrepresentable(ch)) && fallback.is_some_and(|f| has_picture(f));
                 if let Some(x) = if use_fallback { fallback } else { choice.or(fallback) } {
                     self.inline_children(x, line, para_run)?;
                 }
             }
             "commentReference" => self.comment(c, line),
-            "pPr" | "bookmarkStart" | "bookmarkEnd" | "proofErr" | "commentRangeStart" | "commentRangeEnd" | "permStart"
-            | "permEnd" | "rPr" | "lastRenderedPageBreak" => {}
+            "pPr"
+            | "bookmarkStart"
+            | "bookmarkEnd"
+            | "proofErr"
+            | "commentRangeStart"
+            | "commentRangeEnd"
+            | "permStart"
+            | "permEnd"
+            | "rPr"
+            | "lastRenderedPageBreak" => {}
             "subDoc" => self.issue(Severity::Lossy, "a linked subdocument was left out", None),
             _ => {
                 // Unknown inline wrapper: look inside for runs.
@@ -1201,8 +1371,21 @@ impl<'d> Converter<'d> {
     fn comment(&mut self, c: Node, line: &Line) {
         let id = wattr(c, "id").unwrap_or("");
         let text = self.comments.get(id).cloned().unwrap_or_default();
-        let at = line.visible_text().trim().chars().rev().take(20).collect::<Vec<_>>().into_iter().rev().collect::<String>();
-        self.issue(Severity::Info, format!("comment not converted: {}", text.chars().take(120).collect::<String>()), Some(at));
+        let at = line
+            .visible_text()
+            .trim()
+            .chars()
+            .rev()
+            .take(20)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect::<String>();
+        self.issue(
+            Severity::Info,
+            format!("comment not converted: {}", text.chars().take(120).collect::<String>()),
+            Some(at),
+        );
     }
 
     fn push_text(&mut self, line: &mut Line, text: &str, fmt: Fmt) {
@@ -1233,10 +1416,13 @@ impl<'d> Converter<'d> {
         let direct = rpr.map(RunProps::parse).unwrap_or_default();
         let eff = direct.over(char_props);
         let fmt = Fmt {
-            bold: role == CharRole::Strong || (role != CharRole::Strong && eff.bold == Some(true) && para_run.bold != Some(true)),
+            bold: role == CharRole::Strong
+                || (role != CharRole::Strong && eff.bold == Some(true) && para_run.bold != Some(true)),
             italic: role == CharRole::Emphasis || (eff.italic == Some(true) && para_run.italic != Some(true)),
             strike: eff.strike == Some(true),
-            underline: eff.underline == Some(true) && role != CharRole::Hyperlink && para_run.underline != Some(true),
+            underline: eff.underline == Some(true)
+                && role != CharRole::Hyperlink
+                && para_run.underline != Some(true),
             highlight: eff.highlight == Some(true) && role != CharRole::Code && eff.mono != Some(true),
             sup: eff.vert == Some(Vert::Super) && role != CharRole::NoteReference,
             sub: eff.vert == Some(Vert::Sub),
@@ -1254,10 +1440,10 @@ impl<'d> Converter<'d> {
             match name {
                 "fldChar" => self.field_char(c, line),
                 "instrText" => {
-                    if let Some(f) = self.fields.last_mut() {
-                        if !f.separated {
-                            f.instr.push_str(c.text().unwrap_or(""));
-                        }
+                    if let Some(f) = self.fields.last_mut()
+                        && !f.separated
+                    {
+                        f.instr.push_str(c.text().unwrap_or(""));
                     }
                 }
                 _ if !self.visible() => {}
@@ -1288,10 +1474,16 @@ impl<'d> Converter<'d> {
                 "softHyphen" => {}
                 "sym" => {
                     let font = wattr(c, "font").unwrap_or("");
-                    let ch = wattr(c, "char").and_then(|h| u32::from_str_radix(h, 16).ok()).and_then(|code| symbol_char(font, code));
+                    let ch = wattr(c, "char")
+                        .and_then(|h| u32::from_str_radix(h, 16).ok())
+                        .and_then(|code| symbol_char(font, code));
                     match ch {
                         Some(ch) => self.text(line, &ch.to_string(), fmt, mono),
-                        None => self.issue(Severity::Approximate, format!("a {font} symbol could not be converted"), Some(line.visible_text().chars().take(20).collect())),
+                        None => self.issue(
+                            Severity::Approximate,
+                            format!("a {font} symbol could not be converted"),
+                            Some(line.visible_text().chars().take(20).collect()),
+                        ),
                     }
                 }
                 "drawing" => self.drawing(c, line)?,
@@ -1300,7 +1492,8 @@ impl<'d> Converter<'d> {
                 "AlternateContent" => {
                     let choice = c.children().find(|x| x.tag_name().name() == "Choice");
                     let fallback = c.children().find(|x| x.tag_name().name() == "Fallback");
-                    let use_fallback = choice.is_some_and(|ch| unrepresentable(ch)) && fallback.is_some_and(|f| has_picture(f));
+                    let use_fallback = choice.is_some_and(|ch| unrepresentable(ch))
+                        && fallback.is_some_and(|f| has_picture(f));
                     let pick = if use_fallback { fallback } else { choice.or(fallback) };
                     if let Some(x) = pick {
                         for k in x.children().filter(|k| k.is_element()) {
@@ -1317,7 +1510,12 @@ impl<'d> Converter<'d> {
                     let kind = if name == "footnoteReference" { NoteKind::Foot } else { NoteKind::End };
                     if let Some(id) = wattr(c, "id") {
                         let label = self.note_label(kind, id);
-                        self.push_raw(line, format!("[^{label}]"), format!("<sup>{label}</sup>"), Fmt::default());
+                        self.push_raw(
+                            line,
+                            format!("[^{label}]"),
+                            format!("<sup>{label}</sup>"),
+                            Fmt::default(),
+                        );
                         line.other += 1;
                     }
                 }
@@ -1329,7 +1527,11 @@ impl<'d> Converter<'d> {
                     let top: String = wchild(c, "rt")
                         .map(|b| b.descendants().filter(|t| is_w(*t, "t")).filter_map(|t| t.text()).collect())
                         .unwrap_or_default();
-                    let html = format!("<ruby>{}<rt>{}</rt></ruby>", inline::html_escape(&base), inline::html_escape(&top));
+                    let html = format!(
+                        "<ruby>{}<rt>{}</rt></ruby>",
+                        inline::html_escape(&base),
+                        inline::html_escape(&top)
+                    );
                     self.push_raw(line, html.clone(), html, fmt);
                     line.text_chars += base.chars().count();
                 }
@@ -1352,11 +1554,17 @@ impl<'d> Converter<'d> {
     fn field_char(&mut self, c: Node, line: &mut Line) {
         match wattr(c, "fldCharType") {
             Some("begin") => {
-                let checkbox = c
-                    .descendants()
-                    .find(|d| is_w(*d, "checkBox"))
-                    .map(|cb| wchild(cb, "checked").or_else(|| wchild(cb, "default")).is_some_and(|v| wattr(v, "val").is_none_or(|x| x != "0" && x != "false")));
-                self.fields.push(Field { instr: String::new(), separated: false, kind: FieldKind::Plain, checkbox });
+                let checkbox = c.descendants().find(|d| is_w(*d, "checkBox")).map(|cb| {
+                    wchild(cb, "checked")
+                        .or_else(|| wchild(cb, "default"))
+                        .is_some_and(|v| wattr(v, "val").is_none_or(|x| x != "0" && x != "false"))
+                });
+                self.fields.push(Field {
+                    instr: String::new(),
+                    separated: false,
+                    kind: FieldKind::Plain,
+                    checkbox,
+                });
             }
             Some("separate") => {
                 if let Some(f) = self.fields.last().cloned() {
@@ -1365,7 +1573,12 @@ impl<'d> Converter<'d> {
                         FieldKind::Toc => line.toc = true,
                         FieldKind::Seq => line.seq = true,
                         FieldKind::NoteRef(label) if self.fields.len() == 1 || self.visible_below_top() => {
-                            self.push_raw(line, format!("[^{label}]"), format!("<sup>{label}</sup>"), Fmt::default());
+                            self.push_raw(
+                                line,
+                                format!("[^{label}]"),
+                                format!("<sup>{label}</sup>"),
+                                Fmt::default(),
+                            );
                             line.other += 1;
                         }
                         _ => {}
@@ -1377,20 +1590,20 @@ impl<'d> Converter<'d> {
                 }
             }
             Some("end") => {
-                if let Some(f) = self.fields.pop() {
-                    if !f.separated {
-                        // A field without a result, e.g. FORMCHECKBOX or a TOC whose result is missing.
-                        let kind = self.field_kind(&f.instr);
-                        if kind == FieldKind::Toc {
-                            line.toc = true;
-                        }
-                        if kind == FieldKind::Checkbox || f.checkbox.is_some() {
-                            let checked = f.checkbox.unwrap_or(false);
-                            if line.visible_text().trim().is_empty() {
-                                line.checkbox = Some(checked);
-                            } else {
-                                self.push_text(line, if checked { "☑" } else { "☐" }, Fmt::default());
-                            }
+                if let Some(f) = self.fields.pop()
+                    && !f.separated
+                {
+                    // A field without a result, e.g. FORMCHECKBOX or a TOC whose result is missing.
+                    let kind = self.field_kind(&f.instr);
+                    if kind == FieldKind::Toc {
+                        line.toc = true;
+                    }
+                    if kind == FieldKind::Checkbox || f.checkbox.is_some() {
+                        let checked = f.checkbox.unwrap_or(false);
+                        if line.visible_text().trim().is_empty() {
+                            line.checkbox = Some(checked);
+                        } else {
+                            self.push_text(line, if checked { "☑" } else { "☐" }, Fmt::default());
                         }
                     }
                 }
@@ -1458,8 +1671,10 @@ impl<'d> Converter<'d> {
     /// `[^n]: …` for every note referenced so far, in reference order.
     pub fn note_definitions(&mut self) -> Result<String> {
         let doc = self.doc;
-        let foot = doc.footnotes.as_ref().and_then(|(p, x)| Some((p.clone(), roxmltree::Document::parse(x).ok()?)));
-        let end = doc.endnotes.as_ref().and_then(|(p, x)| Some((p.clone(), roxmltree::Document::parse(x).ok()?)));
+        let foot =
+            doc.footnotes.as_ref().and_then(|(p, x)| Some((p.clone(), roxmltree::Document::parse(x).ok()?)));
+        let end =
+            doc.endnotes.as_ref().and_then(|(p, x)| Some((p.clone(), roxmltree::Document::parse(x).ok()?)));
         let mut out = Vec::new();
         let mut i = 0;
         let saved_part = self.part.clone();
@@ -1477,7 +1692,11 @@ impl<'d> Converter<'d> {
                 out.push(format!("[^{label}]: "));
                 continue;
             };
-            let Some(note) = tree.root_element().children().find(|n| is_w(*n, tag) && wattr(*n, "id") == Some(id.as_str())) else {
+            let Some(note) = tree
+                .root_element()
+                .children()
+                .find(|n| is_w(*n, tag) && wattr(*n, "id") == Some(id.as_str()))
+            else {
                 self.issue(Severity::Lossy, format!("note {label} has no text in the package"), None);
                 out.push(format!("[^{label}]: "));
                 continue;
@@ -1513,20 +1732,33 @@ impl<'d> Converter<'d> {
         if rel.external {
             let url = rel.target.clone();
             let label = if alt.is_empty() { "linked picture".to_owned() } else { alt.to_owned() };
-            self.issue(Severity::Info, format!("a linked picture was kept as a link and not downloaded: {url}"), None);
+            self.issue(
+                Severity::Info,
+                format!("a linked picture was kept as a link and not downloaded: {url}"),
+                None,
+            );
             let md = format!("[{}]({})", escape_alt(&label), inline::link_target(&url));
-            let html = format!("<a href=\"{}\">{}</a>", inline::html_escape(&url), inline::html_escape(&label));
+            let html =
+                format!("<a href=\"{}\">{}</a>", inline::html_escape(&url), inline::html_escape(&label));
             self.push_raw(line, md, html, Fmt::default());
             line.other += 1;
             return true;
         }
         let Some(bytes) = self.doc.media.get(&rel.target) else {
-            self.issue(Severity::Lossy, format!("picture {} is missing or too large", rel.target), Some(alt.to_owned()));
+            self.issue(
+                Severity::Lossy,
+                format!("picture {} is missing or too large", rel.target),
+                Some(alt.to_owned()),
+            );
             return false;
         };
         let ext = sniff(bytes).unwrap_or("bin");
         if !web_format(ext) {
-            self.issue(Severity::Approximate, format!("picture {} is {ext}, which Typora cannot show", rel.target), Some(alt.to_owned()));
+            self.issue(
+                Severity::Approximate,
+                format!("picture {} is {ext}, which Typora cannot show", rel.target),
+                Some(alt.to_owned()),
+            );
         }
         let path = match self.assets.store(&rel.target, bytes) {
             Ok(p) => p,
@@ -1539,17 +1771,24 @@ impl<'d> Converter<'d> {
         // A picture narrower than its natural size, and not just fitted to the
         // text width, was scaled on purpose.
         let zoom = match (display_w, natural) {
-            (Some(d), Some(n)) if n > 0.0 && d < n * 0.9 && self.doc.text_width.is_none_or(|t| d < t * 0.85) => {
+            (Some(d), Some(n))
+                if n > 0.0 && d < n * 0.9 && self.doc.text_width.is_none_or(|t| d < t * 0.85) =>
+            {
                 Some((d / n * 100.0).round().clamp(1.0, 100.0))
             }
             _ => None,
         };
         let src = inline::link_target(&path);
         let md = match zoom {
-            Some(z) => format!("<img src=\"{}\" alt=\"{}\" style=\"zoom:{z}%;\" />", inline::html_escape(&path), inline::html_escape(alt)),
+            Some(z) => format!(
+                "<img src=\"{}\" alt=\"{}\" style=\"zoom:{z}%;\" />",
+                inline::html_escape(&path),
+                inline::html_escape(alt)
+            ),
             None => format!("![{}]({src})", escape_alt(alt)),
         };
-        let html = format!("<img src=\"{}\" alt=\"{}\">", inline::html_escape(&path), inline::html_escape(alt));
+        let html =
+            format!("<img src=\"{}\" alt=\"{}\">", inline::html_escape(&path), inline::html_escape(alt));
         if zoom.is_some() {
             line.zoomed.push((md.clone(), format!("![{}]({src})", escape_alt(alt))));
         }
@@ -1560,11 +1799,16 @@ impl<'d> Converter<'d> {
     }
 
     fn drawing(&mut self, d: Node, line: &mut Line) -> Result<()> {
-        let holder = d.children().find(|c| c.is_element() && matches!(c.tag_name().name(), "inline" | "anchor"));
+        let holder =
+            d.children().find(|c| c.is_element() && matches!(c.tag_name().name(), "inline" | "anchor"));
         let Some(holder) = holder else { return Ok(()) };
         let doc_pr = holder.children().find(|c| c.tag_name().name() == "docPr");
         let alt = doc_pr
-            .and_then(|p| p.attribute("descr").filter(|s| !s.trim().is_empty()).or_else(|| p.attribute("title").filter(|s| !s.trim().is_empty())))
+            .and_then(|p| {
+                p.attribute("descr")
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| p.attribute("title").filter(|s| !s.trim().is_empty()))
+            })
             .unwrap_or("")
             .trim()
             .to_owned();
@@ -1577,9 +1821,14 @@ impl<'d> Converter<'d> {
             .map(|emu| emu / 12700.0);
         let data = holder.descendants().find(|c| c.tag_name().name() == "graphicData");
         let uri = data.and_then(|g| g.attribute("uri")).unwrap_or("");
-        if uri.ends_with("/picture") || data.is_some_and(|g| g.descendants().any(|x| x.tag_name().name() == "pic")) && !uri.contains("chart") {
+        if uri.ends_with("/picture")
+            || data.is_some_and(|g| g.descendants().any(|x| x.tag_name().name() == "pic"))
+                && !uri.contains("chart")
+        {
             let mut done = false;
-            for pic in data.into_iter().flat_map(|g| g.descendants()).filter(|x| x.tag_name().name() == "pic" && x.children().any(|k| k.tag_name().name() == "blipFill")) {
+            for pic in data.into_iter().flat_map(|g| g.descendants()).filter(|x| {
+                x.tag_name().name() == "pic" && x.children().any(|k| k.tag_name().name() == "blipFill")
+            }) {
                 if let Some(blip) = pic.descendants().find(|b| b.tag_name().name() == "blip") {
                     done |= self.blip(blip, &alt, width, line);
                 }
@@ -1608,10 +1857,10 @@ impl<'d> Converter<'d> {
             .descendants()
             .find(|x| x.tag_name().name() == "svgBlip")
             .and_then(|s| s.attribute((R, "embed")));
-        if let Some(id) = svg {
-            if self.picture_markdown(id, alt, width, line) {
-                return true;
-            }
+        if let Some(id) = svg
+            && self.picture_markdown(id, alt, width, line)
+        {
+            return true;
         }
         if let Some(id) = blip.attribute((R, "embed")).filter(|s| !s.is_empty()) {
             return self.picture_markdown(id, alt, width, line);
@@ -1625,7 +1874,9 @@ impl<'d> Converter<'d> {
     /// Shapes, groups and canvases: their pictures and the text of their text boxes.
     fn shapes(&mut self, data: Node, alt: &str, line: &mut Line) -> Result<()> {
         let mut found = false;
-        for pic in data.descendants().filter(|x| x.tag_name().name() == "pic" && x.children().any(|k| k.tag_name().name() == "blipFill")) {
+        for pic in data.descendants().filter(|x| {
+            x.tag_name().name() == "pic" && x.children().any(|k| k.tag_name().name() == "blipFill")
+        }) {
             if let Some(blip) = pic.descendants().find(|b| b.tag_name().name() == "blip") {
                 found |= self.blip(blip, alt, None, line);
             }
@@ -1639,7 +1890,9 @@ impl<'d> Converter<'d> {
             found = true;
         }
         if !found {
-            let shape = data.descendants().any(|x| x.tag_name().namespace() == Some(WPS) || x.tag_name().name() == "wsp");
+            let shape = data
+                .descendants()
+                .any(|x| x.tag_name().namespace() == Some(WPS) || x.tag_name().name() == "wsp");
             if shape {
                 self.issue(Severity::Info, "a drawing shape without text was left out", None);
             } else {
@@ -1655,7 +1908,11 @@ impl<'d> Converter<'d> {
         let md = self.blocks(&kids)?;
         self.fields = saved;
         if !md.trim().is_empty() {
-            self.issue(Severity::Approximate, "a text box became ordinary paragraphs", Some(md.trim().chars().take(24).collect()));
+            self.issue(
+                Severity::Approximate,
+                "a text box became ordinary paragraphs",
+                Some(md.trim().chars().take(24).collect()),
+            );
             line.floating.push(md);
         }
         Ok(())
@@ -1663,7 +1920,11 @@ impl<'d> Converter<'d> {
 
     fn placeholder(&mut self, line: &mut Line, what: &str, alt: &str) {
         let label = if alt.is_empty() { what.to_owned() } else { format!("{what}: {alt}") };
-        self.issue(Severity::Lossy, format!("a {what} cannot be represented in Markdown; a placeholder stands in its place"), Some(alt.to_owned()));
+        self.issue(
+            Severity::Lossy,
+            format!("a {what} cannot be represented in Markdown; a placeholder stands in its place"),
+            Some(alt.to_owned()),
+        );
         let md = format!("**[{}]**", escape_alt(&label));
         let html = format!("<strong>[{}]</strong>", inline::html_escape(&label));
         self.push_raw(line, md, html, Fmt::default());
@@ -1674,8 +1935,15 @@ impl<'d> Converter<'d> {
     fn vml(&mut self, pict: Node, line: &mut Line) -> Result<()> {
         let mut found = false;
         for img in pict.descendants().filter(|x| x.tag_name().name() == "imagedata") {
-            let id = img.attribute((R, "id")).or_else(|| img.attribute((R, "pict"))).or_else(|| img.attribute((R, "href")));
-            let alt = img.attribute("title").or_else(|| img.parent().and_then(|s| s.attribute("alt"))).unwrap_or("").to_owned();
+            let id = img
+                .attribute((R, "id"))
+                .or_else(|| img.attribute((R, "pict")))
+                .or_else(|| img.attribute((R, "href")));
+            let alt = img
+                .attribute("title")
+                .or_else(|| img.parent().and_then(|s| s.attribute("alt")))
+                .unwrap_or("")
+                .to_owned();
             if let Some(id) = id {
                 found |= self.picture_markdown(id, &alt, None, line);
             }
@@ -1685,7 +1953,9 @@ impl<'d> Converter<'d> {
             self.text_box(b, line)?;
             found = true;
         }
-        if !found && pict.descendants().any(|x| x.tag_name().name() == "rect" || x.tag_name().name() == "line") {
+        if !found
+            && pict.descendants().any(|x| x.tag_name().name() == "rect" || x.tag_name().name() == "line")
+        {
             // `<v:rect o:hr="t">` is a horizontal rule in old documents.
             if pict.descendants().any(|x| x.attributes().any(|a| a.name() == "hr" && a.value() == "t")) {
                 self.push_raw(line, "<hr>".into(), "<hr>".into(), Fmt::default());
@@ -1745,7 +2015,10 @@ fn unrepresentable(n: Node) -> bool {
         let u = g.attribute("uri").unwrap_or("");
         u.contains("chart") || u.contains("diagram")
     });
-    uri_bad || (!has_picture(n) && !n.descendants().any(|d| is_w(d, "txbxContent")) && !n.descendants().any(|d| d.tag_name().name() == "oMath"))
+    uri_bad
+        || (!has_picture(n)
+            && !n.descendants().any(|d| is_w(d, "txbxContent"))
+            && !n.descendants().any(|d| d.tag_name().name() == "oMath"))
 }
 
 fn field_words(instr: &str) -> Vec<String> {
@@ -1882,17 +2155,20 @@ fn trim_segs(segs: &mut Vec<Seg>) {
     }
     // Tabs inside text become spaces; tab stops have no Markdown meaning.
     for s in segs.iter_mut() {
-        if let Piece::Text(t) = &mut s.piece {
-            if t.contains('\t') && !s.fmt.code {
-                *t = t.replace('\t', " ");
-            }
+        if let Piece::Text(t) = &mut s.piece
+            && t.contains('\t')
+            && !s.fmt.code
+        {
+            *t = t.replace('\t', " ");
         }
     }
 }
 
 fn is_caption_text(text: &str) -> bool {
     let t = text.trim_start();
-    ["图", "Figure", "Fig.", "Fig", "表", "Table", "Tab.", "圖", "Abbildung", "Tabelle"].iter().any(|p| t.starts_with(p))
+    ["图", "Figure", "Fig.", "Fig", "表", "Table", "Tab.", "圖", "Abbildung", "Tabelle"]
+        .iter()
+        .any(|p| t.starts_with(p))
 }
 
 fn is_table_caption(text: &str) -> bool {
@@ -1906,9 +2182,14 @@ fn caption_body(text: &str) -> String {
     for label in ["Figure", "Fig.", "Fig", "图", "圖", "Abbildung"] {
         if let Some(rest) = t.strip_prefix(label) {
             let rest = rest.trim_start_matches([' ', '\u{A0}', '\u{3000}', '\u{2003}']);
-            let number: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '–')).collect();
+            let number: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '–'))
+                .collect();
             if number.chars().any(|c| c.is_ascii_digit()) {
-                let after = rest[number.len()..].trim_start_matches([' ', ':', '：', '.', '、', '\u{A0}', '\u{3000}', '\u{2003}', '-', '—']);
+                let after = rest[number.len()..].trim_start_matches([
+                    ' ', ':', '：', '.', '、', '\u{A0}', '\u{3000}', '\u{2003}', '-', '—',
+                ]);
                 return after.trim().to_owned();
             }
         }
@@ -1924,10 +2205,12 @@ fn generic_alt(alt: &str) -> bool {
         .iter()
         .any(|e| lower.ends_with(e))
         && (lower.contains('/') || lower.contains('\\') || !lower.contains(' '));
-    let numbered = ["picture", "image", "图片", "图像", "grafik", "bild", "graphic", "drawing"].iter().any(|p| {
-        lower.strip_prefix(p).is_some_and(|rest| rest.trim().chars().all(|c| c.is_ascii_digit()))
-    });
-    file || numbered || lower.starts_with("a picture containing") || lower.starts_with("description automatically generated")
+    let numbered = ["picture", "image", "图片", "图像", "grafik", "bild", "graphic", "drawing"]
+        .iter()
+        .any(|p| lower.strip_prefix(p).is_some_and(|rest| rest.trim().chars().all(|c| c.is_ascii_digit())));
+    file || numbered
+        || lower.starts_with("a picture containing")
+        || lower.starts_with("description automatically generated")
 }
 
 fn escape_alt(s: &str) -> String {
@@ -1943,10 +2226,10 @@ fn escape_alt(s: &str) -> String {
 
 /// Put `alt` into the first picture of a figure line.
 fn set_alt(text: &str, alt: &str) -> String {
-    if let Some(start) = text.find("![") {
-        if let Some(end) = text[start..].find("](") {
-            return format!("{}![{}{}", &text[..start], escape_alt(alt), &text[start + end..]);
-        }
+    if let Some(start) = text.find("![")
+        && let Some(end) = text[start..].find("](")
+    {
+        return format!("{}![{}{}", &text[..start], escape_alt(alt), &text[start + end..]);
     }
     if let Some(start) = text.find("alt=\"") {
         let rest = &text[start + 5..];
@@ -1960,7 +2243,11 @@ fn set_alt(text: &str, alt: &str) -> String {
 /// mdpack writes an alert as a quote paragraph holding only its bold label.
 fn alert_label(para: &Para) -> Option<&'static str> {
     let text = para.line.visible_text();
-    let all_bold = para.line.segs.iter().all(|s| s.fmt.bold || matches!(&s.piece, Piece::Text(t) if t.trim().is_empty()));
+    let all_bold = para
+        .line
+        .segs
+        .iter()
+        .all(|s| s.fmt.bold || matches!(&s.piece, Piece::Text(t) if t.trim().is_empty()));
     if !all_bold {
         return None;
     }
@@ -1977,7 +2264,10 @@ fn alert_label(para: &Para) -> Option<&'static str> {
 
 fn yaml(s: &str) -> String {
     let special = s.is_empty()
-        || s.starts_with([' ', '-', '?', ':', ',', '[', ']', '{', '}', '#', '&', '*', '!', '|', '>', '\'', '"', '%', '@', '`'])
+        || s.starts_with([
+            ' ', '-', '?', ':', ',', '[', ']', '{', '}', '#', '&', '*', '!', '|', '>', '\'', '"', '%', '@',
+            '`',
+        ])
         || s.ends_with(' ')
         || s.contains(": ")
         || s.contains(" #")
@@ -1986,7 +2276,11 @@ fn yaml(s: &str) -> String {
 }
 
 fn yaml_item(s: &str) -> String {
-    if s.contains([',', '[', ']', '{', '}']) { format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"")) } else { yaml(s) }
+    if s.contains([',', '[', ']', '{', '}']) {
+        format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+    } else {
+        yaml(s)
+    }
 }
 
 #[cfg(test)]
@@ -2005,7 +2299,10 @@ mod tests {
 
     #[test]
     fn fields() {
-        assert_eq!(field_words(" HYPERLINK \"http://a b\" \\o \"tip\""), ["HYPERLINK", "http://a b", "\\o", "tip"]);
+        assert_eq!(
+            field_words(" HYPERLINK \"http://a b\" \\o \"tip\""),
+            ["HYPERLINK", "http://a b", "\\o", "tip"]
+        );
         assert_eq!(symbol_char("Wingdings", 0xF0FE), Some('☑'));
         assert_eq!(symbol_char("Symbol", 0xF061), Some('α'));
     }

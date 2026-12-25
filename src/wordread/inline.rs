@@ -64,7 +64,10 @@ pub enum Piece {
     Text(String),
     /// Ready-made Markdown (and its HTML form for HTML tables): a picture, a
     /// formula, a footnote mark.
-    Raw { md: String, html: String },
+    Raw {
+        md: String,
+        html: String,
+    },
     /// A hard line break.
     Break,
 }
@@ -108,13 +111,13 @@ pub(crate) fn is_cjk(c: char) -> bool {
 fn merge(segs: &[Seg]) -> Vec<Seg> {
     let mut out: Vec<Seg> = Vec::with_capacity(segs.len());
     for s in segs {
-        if let (Some(last), Piece::Text(t)) = (out.last_mut(), &s.piece) {
-            if let Piece::Text(lt) = &mut last.piece {
-                if last.fmt == s.fmt && last.link == s.link {
-                    lt.push_str(t);
-                    continue;
-                }
-            }
+        if let (Some(last), Piece::Text(t)) = (out.last_mut(), &s.piece)
+            && let Piece::Text(lt) = &mut last.piece
+            && last.fmt == s.fmt
+            && last.link == s.link
+        {
+            lt.push_str(t);
+            continue;
         }
         if matches!(&s.piece, Piece::Text(t) if t.is_empty()) {
             continue;
@@ -127,7 +130,9 @@ fn merge(segs: &[Seg]) -> Vec<Seg> {
 fn code_span(text: &str) -> String {
     let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
     let fence = "`".repeat(longest + 1);
-    let pad = text.starts_with('`') || text.ends_with('`') || (text.starts_with(' ') && text.ends_with(' ') && !text.trim().is_empty());
+    let pad = text.starts_with('`')
+        || text.ends_with('`')
+        || (text.starts_with(' ') && text.ends_with(' ') && !text.trim().is_empty());
     if pad { format!("{fence} {text} {fence}") } else { format!("{fence}{text}{fence}") }
 }
 
@@ -147,8 +152,20 @@ fn settle_edges(segs: &mut Vec<Seg>) {
             match j.and_then(|j| segs.get(j)) {
                 Some(s) if s.link == segs[i].link => {
                     let ch = match &s.piece {
-                        Piece::Text(t) => if j < Some(i) { t.chars().last() } else { t.chars().next() },
-                        Piece::Raw { md: r, .. } => if j < Some(i) { r.chars().last() } else { r.chars().next() },
+                        Piece::Text(t) => {
+                            if j < Some(i) {
+                                t.chars().last()
+                            } else {
+                                t.chars().next()
+                            }
+                        }
+                        Piece::Raw { md: r, .. } => {
+                            if j < Some(i) {
+                                r.chars().last()
+                            } else {
+                                r.chars().next()
+                            }
+                        }
                         Piece::Break => Some('\n'),
                     };
                     (delimited(&s.fmt), ch, true)
@@ -176,7 +193,9 @@ fn settle_edges(segs: &mut Vec<Seg>) {
         }
         let mut end = chars.len();
         if closes != 0 {
-            while end > start && (chars[end - 1].is_whitespace() || (is_punct(chars[end - 1]) && wordy(next_c))) {
+            while end > start
+                && (chars[end - 1].is_whitespace() || (is_punct(chars[end - 1]) && wordy(next_c)))
+            {
                 end -= 1;
             }
         }
@@ -307,7 +326,9 @@ fn render_plain(segs: &[Seg], mode: Mode) -> String {
         match &s.piece {
             Piece::Text(t) => toks.push(Tok::Text(t.clone())),
             Piece::Raw { md, .. } => toks.push(Tok::Raw(md.clone())),
-            Piece::Break => toks.push(Tok::Raw(if mode == Mode::Cell { "<br>".into() } else { "\\\n".into() })),
+            Piece::Break => {
+                toks.push(Tok::Raw(if mode == Mode::Cell { "<br>".into() } else { "\\\n".into() }))
+            }
         }
     }
     while let Some((a, p)) = stack.pop() {
@@ -316,12 +337,12 @@ fn render_plain(segs: &[Seg], mode: Mode) -> String {
     // Drop empty pairs.
     let mut k = 0;
     while k + 1 < toks.len() {
-        if let (Tok::Open(_, p), Tok::Close(_, q)) = (&toks[k], &toks[k + 1]) {
-            if p == q {
-                toks.drain(k..k + 2);
-                k = k.saturating_sub(1);
-                continue;
-            }
+        if let (Tok::Open(_, p), Tok::Close(_, q)) = (&toks[k], &toks[k + 1])
+            && p == q
+        {
+            toks.drain(k..k + 2);
+            k = k.saturating_sub(1);
+            continue;
         }
         k += 1;
     }
@@ -409,7 +430,8 @@ pub fn escape_into(out: &mut String, text: &str, before: Option<char>, after: Op
             }
             '&' => {
                 let rest: String = chars[i + 1..].iter().take(12).collect();
-                let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '#').collect();
+                let name: String =
+                    rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '#').collect();
                 !name.is_empty() && rest[name.len()..].starts_with(';')
             }
             '|' => mode == Mode::Cell,
@@ -441,9 +463,16 @@ pub fn escape_line_starts(s: &str) -> String {
             && (line.trim_end().chars().all(|c| c == '-' || c == ' ')
                 || line.trim_end().chars().all(|c| c == '=' || c == ' ')
                 || line.trim_end().chars().all(|c| c == '_' || c == ' '));
-        if line.starts_with(['#', '>']) || (line.starts_with(['-', '+']) && (after(1) || rule)) || line.starts_with("===") {
+        if line.starts_with(['#', '>'])
+            || (line.starts_with(['-', '+']) && (after(1) || rule))
+            || line.starts_with("===")
+        {
             out.push('\\');
-        } else if digits > 0 && digits < 10 && matches!(bytes.get(digits), Some(b'.' | b')')) && after(digits + 1) {
+        } else if digits > 0
+            && digits < 10
+            && matches!(bytes.get(digits), Some(b'.' | b')'))
+            && after(digits + 1)
+        {
             out.push_str(&line[..digits]);
             out.push('\\');
             out.push_str(&line[digits..]);
@@ -454,34 +483,6 @@ pub fn escape_line_starts(s: &str) -> String {
         out.push_str(line);
     }
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn t(text: &str, fmt: Fmt) -> Seg {
-        Seg { fmt, link: None, piece: Piece::Text(text.into()) }
-    }
-    const B: Fmt = Fmt { bold: true, italic: false, strike: false, highlight: false, underline: false, sup: false, sub: false, code: false };
-
-    #[test]
-    fn emphasis_edges() {
-        assert_eq!(render(&[t("中文", Fmt::default()), t("加粗", B), t("后", Fmt::default())], Mode::Paragraph), "中文**加粗**后");
-        assert_eq!(render(&[t("a", Fmt::default()), t(" bold ", B), t("b", Fmt::default())], Mode::Paragraph), "a **bold** b");
-        assert_eq!(render(&[t("前", Fmt::default()), t("“引号”", B), t("后", Fmt::default())], Mode::Paragraph), "前“**引号**”后");
-        let code = Fmt { code: true, ..Fmt::default() };
-        assert_eq!(render(&[t("a", Fmt::default()), t("x", Fmt { code: true, ..B }), t("b", Fmt::default())], Mode::Paragraph), "a<strong>`x`</strong>b");
-        assert_eq!(render(&[t("use ", Fmt::default()), t("a`b", code)], Mode::Paragraph), "use ``a`b``");
-        assert_eq!(render(&[t("x", Fmt { sup: true, ..Fmt::default() })], Mode::Paragraph), "<sup>x</sup>");
-    }
-
-    #[test]
-    fn escaping() {
-        assert_eq!(render(&[t("a*b_c d_ [x] $5 中文_文", Fmt::default())], Mode::Paragraph), "a\\*b_c d\\_ \\[x\\] \\$5 中文_文");
-        assert_eq!(escape_line_starts("# no\n1. x\n- y\n---"), "\\# no\n1\\. x\n\\- y\n\\---");
-        assert_eq!(render(&[t("a|b", Fmt::default())], Mode::Cell), "a\\|b");
-    }
 }
 
 pub fn html_escape(s: &str) -> String {
@@ -548,4 +549,59 @@ pub fn render_html(segs: &[Seg]) -> String {
         i = j;
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn t(text: &str, fmt: Fmt) -> Seg {
+        Seg { fmt, link: None, piece: Piece::Text(text.into()) }
+    }
+    const B: Fmt = Fmt {
+        bold: true,
+        italic: false,
+        strike: false,
+        highlight: false,
+        underline: false,
+        sup: false,
+        sub: false,
+        code: false,
+    };
+
+    #[test]
+    fn emphasis_edges() {
+        assert_eq!(
+            render(&[t("中文", Fmt::default()), t("加粗", B), t("后", Fmt::default())], Mode::Paragraph),
+            "中文**加粗**后"
+        );
+        assert_eq!(
+            render(&[t("a", Fmt::default()), t(" bold ", B), t("b", Fmt::default())], Mode::Paragraph),
+            "a **bold** b"
+        );
+        assert_eq!(
+            render(&[t("前", Fmt::default()), t("“引号”", B), t("后", Fmt::default())], Mode::Paragraph),
+            "前“**引号**”后"
+        );
+        let code = Fmt { code: true, ..Fmt::default() };
+        assert_eq!(
+            render(
+                &[t("a", Fmt::default()), t("x", Fmt { code: true, ..B }), t("b", Fmt::default())],
+                Mode::Paragraph
+            ),
+            "a<strong>`x`</strong>b"
+        );
+        assert_eq!(render(&[t("use ", Fmt::default()), t("a`b", code)], Mode::Paragraph), "use ``a`b``");
+        assert_eq!(render(&[t("x", Fmt { sup: true, ..Fmt::default() })], Mode::Paragraph), "<sup>x</sup>");
+    }
+
+    #[test]
+    fn escaping() {
+        assert_eq!(
+            render(&[t("a*b_c d_ [x] $5 中文_文", Fmt::default())], Mode::Paragraph),
+            "a\\*b_c d\\_ \\[x\\] \\$5 中文_文"
+        );
+        assert_eq!(escape_line_starts("# no\n1. x\n- y\n---"), "\\# no\n1\\. x\n\\- y\n\\---");
+        assert_eq!(render(&[t("a|b", Fmt::default())], Mode::Cell), "a\\|b");
+    }
 }

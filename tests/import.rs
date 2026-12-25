@@ -1,6 +1,8 @@
 //! DOCX → Markdown import (`mdpack::wordread`): third-party documents written
 //! from raw XML, mdpack's own output, real LibreOffice files and hostile input.
 
+#![allow(clippy::format_in_format_args)]
+
 use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
 
@@ -38,22 +40,30 @@ impl Docx {
     }
 
     fn styles(mut self, inner: &str) -> Self {
-        self.styles = Some(format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="{W}">{inner}</w:styles>"#));
+        self.styles = Some(format!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="{W}">{inner}</w:styles>"#
+        ));
         self
     }
 
     fn numbering(mut self, inner: &str) -> Self {
-        self.numbering = Some(format!(r#"<?xml version="1.0" encoding="UTF-8"?><w:numbering xmlns:w="{W}">{inner}</w:numbering>"#));
+        self.numbering = Some(format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><w:numbering xmlns:w="{W}">{inner}</w:numbering>"#
+        ));
         self
     }
 
     fn footnotes(mut self, inner: &str) -> Self {
-        self.footnotes = Some(format!(r#"<?xml version="1.0" encoding="UTF-8"?><w:footnotes xmlns:w="{W}" xmlns:r="{R}">{inner}</w:footnotes>"#));
+        self.footnotes = Some(format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><w:footnotes xmlns:w="{W}" xmlns:r="{R}">{inner}</w:footnotes>"#
+        ));
         self
     }
 
     fn comments(mut self, inner: &str) -> Self {
-        self.comments = Some(format!(r#"<?xml version="1.0" encoding="UTF-8"?><w:comments xmlns:w="{W}">{inner}</w:comments>"#));
+        self.comments = Some(format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><w:comments xmlns:w="{W}">{inner}</w:comments>"#
+        ));
         self
     }
 
@@ -90,7 +100,9 @@ impl Docx {
             )
         });
         put("word/document.xml", doc.as_bytes());
-        let mut rels = String::from(r#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#);
+        let mut rels = String::from(
+            r#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#,
+        );
         let mut add = |id: &str, kind: &str, target: &str, external: bool| {
             let mode = if external { r#" TargetMode="External""# } else { "" };
             rels.push_str(&format!(
@@ -112,7 +124,12 @@ impl Docx {
         }
         rels.push_str("</Relationships>");
         put("word/_rels/document.xml.rels", rels.as_bytes());
-        for (name, part) in [("styles", &self.styles), ("numbering", &self.numbering), ("footnotes", &self.footnotes), ("comments", &self.comments)] {
+        for (name, part) in [
+            ("styles", &self.styles),
+            ("numbering", &self.numbering),
+            ("footnotes", &self.footnotes),
+            ("comments", &self.comments),
+        ] {
             if let Some(xml) = part {
                 put(&format!("word/{name}.xml"), xml.as_bytes());
             }
@@ -196,7 +213,9 @@ const NUMBERING: &str = r#"
 "#;
 
 fn item(num: u32, ilvl: u32, runs: &str) -> String {
-    format!(r#"<w:p><w:pPr><w:pStyle w:val="a5"/><w:numPr><w:ilvl w:val="{ilvl}"/><w:numId w:val="{num}"/></w:numPr></w:pPr>{runs}</w:p>"#)
+    format!(
+        r#"<w:p><w:pPr><w:pStyle w:val="a5"/><w:numPr><w:ilvl w:val="{ilvl}"/><w:numId w:val="{num}"/></w:numPr></w:pPr>{runs}</w:p>"#
+    )
 }
 
 // ----- third-party documents --------------------------------------------------
@@ -223,9 +242,9 @@ fn word_with_chinese_user_interface() {
         p("a7", &r("}")),
         p("a9", &r("名言警句。")),
         p("", &format!(r#"{}<w:hyperlink r:id="rIdL"><w:r><w:rPr><w:rStyle w:val="a4"/></w:rPr><w:t>官网</w:t></w:r></w:hyperlink>{}"#, r("访问"), r("。"))),
-        p("", &format!(r#"<w:hyperlink w:anchor="_Toc1"><w:r><w:t>回到概述</w:t></w:r></w:hyperlink>"#)),
+        p("", r#"<w:hyperlink w:anchor="_Toc1"><w:r><w:t>回到概述</w:t></w:r></w:hyperlink>"#),
         p("", &format!(r#"{}<w:r><w:rPr><w:rStyle w:val="a8"/></w:rPr><w:footnoteReference w:id="1"/></w:r>{}"#, r("脚注在此"), r("。"))),
-        p("", &format!("{}{}", r("公式 "), format!(r#"<m:oMath><m:sSup><m:e><m:r><m:t>x</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:oMath>"#))),
+        p("", &format!(r#"{}<m:oMath><m:sSup><m:e><m:r><m:t>x</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:oMath>"#, r("公式 "))),
         p("", &inline_picture("rIdI", "示意图", 1905000, 952500)),
         p("ab", &r("图 1 系统示意图")),
     ]
@@ -267,16 +286,21 @@ fn word_with_chinese_user_interface() {
 #[test]
 fn wps_direct_formatting_and_outline_levels() {
     // No styles part at all: everything is direct formatting.
-    let heading = |lvl: u32, t: &str| format!(r#"<w:p><w:pPr><w:outlineLvl w:val="{lvl}"/><w:jc w:val="center"/></w:pPr>{}</w:p>"#, rp(r#"<w:rFonts w:eastAsia="黑体"/><w:b/><w:sz w:val="32"/>"#, t));
+    let heading = |lvl: u32, t: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:outlineLvl w:val="{lvl}"/><w:jc w:val="center"/></w:pPr>{}</w:p>"#,
+            rp(r#"<w:rFonts w:eastAsia="黑体"/><w:b/><w:sz w:val="32"/>"#, t)
+        )
+    };
     let body = [
         heading(0, "一、总体要求"),
         p("", &format!("{}{}{}", r("正文"), rp(r#"<w:highlight w:val="yellow"/>"#, "高亮"), rp(r#"<w:shd w:val="clear" w:color="auto" w:fill="FFFF00"/>"#, "底纹"))),
         heading(1, "（一）具体措施"),
         p("", &format!("{}{}{}{}", rp("<w:strike/>", "删除"), rp(r#"<w:u w:val="single"/>"#, "下划线"), rp(r#"<w:vertAlign w:val="superscript"/>"#, "上标"), rp(r#"<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/>"#, "code_x"))),
         p("", &format!("{}<w:r><w:br/></w:r>{}", r("第一行"), r("第二行"))),
-        p("", &format!(r#"<w:r><w:t>☐ 未完成</w:t></w:r>"#)),
-        p("", &format!(r#"<w:r><w:t>☑ 已完成</w:t></w:r>"#)),
-        p("", &format!(r#"<w:r><w:sym w:font="Wingdings" w:char="F0FE"/><w:t xml:space="preserve"> 符号框</w:t></w:r>"#)),
+        p("", r#"<w:r><w:t>☐ 未完成</w:t></w:r>"#),
+        p("", r#"<w:r><w:t>☑ 已完成</w:t></w:r>"#),
+        p("", r#"<w:r><w:sym w:font="Wingdings" w:char="F0FE"/><w:t xml:space="preserve"> 符号框</w:t></w:r>"#),
         r#"<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr></w:pPr></w:p>"#.to_owned(),
         p("", &format!("{}<w:r><w:br w:type=\"page\"/></w:r>", r("分页前"))),
         p("", &r("分页后")),
@@ -331,14 +355,25 @@ fn tracked_changes_comments_fields_and_toc() {
         p("", &format!(r#"{}<w:ins w:id="1" w:author="甲"><w:r><w:t>新增</w:t></w:r></w:ins><w:del w:id="2" w:author="甲"><w:r><w:delText>删去</w:delText></w:r></w:del>{}"#, r("保留"), r("。"))),
         p("", &format!(r#"<w:commentRangeStart w:id="0"/>{}<w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r>"#, r("有批注"))),
         p("", &format!(r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> HYPERLINK "https://example.org/x y" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>{}<w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> XE "索引" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>"#, r("字段链接"))),
-        p("", &format!(r#"<w:fldSimple w:instr=" PAGE "><w:r><w:t>7</w:t></w:r></w:fldSimple>"#)),
+        p("", r#"<w:fldSimple w:instr=" PAGE "><w:r><w:t>7</w:t></w:r></w:fldSimple>"#),
     ]
     .concat();
-    let doc = Docx::new(&body).comments(r#"<w:comment w:id="0" w:author="审阅人"><w:p><w:r><w:t>请核实</w:t></w:r></w:p></w:comment>"#);
+    let doc = Docx::new(&body).comments(
+        r#"<w:comment w:id="0" w:author="审阅人"><w:p><w:r><w:t>请核实</w:t></w:r></w:p></w:comment>"#,
+    );
     let (md, issues) = doc.markdown();
-    assert!(md.starts_with("[TOC]\n\n保留新增。\n\n有批注\n\n[字段链接](<https://example.org/x y>)\n\n7\n"), "{md}");
-    assert!(issues.iter().any(|i| i.severity == Severity::Approximate && i.message.contains("tracked")), "{issues:?}");
-    assert!(issues.iter().any(|i| i.severity == Severity::Info && i.message.contains("请核实")), "{issues:?}");
+    assert!(
+        md.starts_with("[TOC]\n\n保留新增。\n\n有批注\n\n[字段链接](<https://example.org/x y>)\n\n7\n"),
+        "{md}"
+    );
+    assert!(
+        issues.iter().any(|i| i.severity == Severity::Approximate && i.message.contains("tracked")),
+        "{issues:?}"
+    );
+    assert!(
+        issues.iter().any(|i| i.severity == Severity::Info && i.message.contains("请核实")),
+        "{issues:?}"
+    );
 
     let mut pkg = Package::open(Cursor::new(doc.bytes())).unwrap();
     let document = wordread::Document::load(&mut pkg).unwrap();
@@ -353,18 +388,27 @@ fn text_boxes_charts_and_linked_pictures() {
     let chart = r#"<w:r><w:drawing><wp:inline><wp:extent cx="100" cy="100"/><wp:docPr id="6" name="Chart 6" descr="销量图"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rIdChart"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#;
     let linked = r#"<w:r><w:drawing><wp:inline><wp:extent cx="100" cy="100"/><wp:docPr id="7" name="Picture 7"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:blipFill><a:blip r:link="rIdExt"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#;
     let body = [p("", &format!("{}{text_box}", r("前文"))), p("", chart), p("", linked)].concat();
-    let doc = Docx::new(&body).rel("rIdExt", "image", "http://127.0.0.1:9/never-fetched.png", true).rel("rIdChart", "chart", "charts/chart1.xml", false);
+    let doc = Docx::new(&body).rel("rIdExt", "image", "http://127.0.0.1:9/never-fetched.png", true).rel(
+        "rIdChart",
+        "chart",
+        "charts/chart1.xml",
+        false,
+    );
     let (md, issues) = doc.markdown();
     assert!(md.contains("前文\n\n框内文字"), "{md}");
     assert!(md.contains("**[chart: 销量图]**"), "{md}");
     assert!(md.contains("[linked picture](http://127.0.0.1:9/never-fetched.png)"), "{md}");
-    assert!(issues.iter().any(|i| i.severity == Severity::Lossy && i.message.contains("chart")), "{issues:?}");
+    assert!(
+        issues.iter().any(|i| i.severity == Severity::Lossy && i.message.contains("chart")),
+        "{issues:?}"
+    );
     assert!(issues.iter().any(|i| i.message.contains("not downloaded")), "{issues:?}");
 }
 
 #[test]
 fn display_math_numbers_and_escaping() {
-    let math = |t: &str| format!(r#"<m:oMathPara><m:oMath><m:r><m:t>{t}</m:t></m:r></m:oMath></m:oMathPara>"#);
+    let math =
+        |t: &str| format!(r#"<m:oMathPara><m:oMath><m:r><m:t>{t}</m:t></m:r></m:oMath></m:oMathPara>"#);
     let eq_table = format!(
         r#"<w:tbl><w:tr><w:tc><w:p/></w:tc><w:tc><w:p>{}</w:p></w:tc><w:tc><w:p>{}</w:p></w:tc></w:tr></w:tbl>"#,
         math("E=m"),
@@ -410,7 +454,9 @@ fn missing_parts_and_odd_order_are_tolerated() {
 #[test]
 fn doctype_is_refused() {
     let mut doc = Docx::new("");
-    doc.raw_document = Some(format!(r#"<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa">]><w:document xmlns:w="{W}"><w:body><w:p><w:r><w:t>&a;</w:t></w:r></w:p></w:body></w:document>"#));
+    doc.raw_document = Some(format!(
+        r#"<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa">]><w:document xmlns:w="{W}"><w:body><w:p><w:r><w:t>&a;</w:t></w:r></w:p></w:body></w:document>"#
+    ));
     let mut pkg = Package::open(Cursor::new(doc.bytes())).unwrap();
     assert!(wordread::Document::load(&mut pkg).is_err());
 }
@@ -420,7 +466,8 @@ fn oversized_parts_are_refused() {
     let big = p("", &r(&"字".repeat(40_000)));
     let doc = Docx::new(&big);
     let limits = Limits { entry: 64 * 1024, ..Limits::default() };
-    let refused = Package::with_limits(Cursor::new(doc.bytes()), limits).and_then(|mut pkg| wordread::Document::load(&mut pkg).map(drop));
+    let refused = Package::with_limits(Cursor::new(doc.bytes()), limits)
+        .and_then(|mut pkg| wordread::Document::load(&mut pkg).map(drop));
     assert!(refused.is_err());
 }
 
@@ -454,9 +501,15 @@ fn hostile_targets_stay_inside_the_project() {
 #[test]
 fn import_never_overwrites() {
     let dir = tmp("overwrite");
-    let doc = Docx::new(&[p("", &inline_picture("rIdI", "图", 952500, 476250)), p("", &inline_picture("rIdJ", "同图", 952500, 476250))].concat())
-        .image("rIdI", "image1.png", png(30, 20))
-        .image("rIdJ", "image2.png", png(30, 20));
+    let doc = Docx::new(
+        &[
+            p("", &inline_picture("rIdI", "图", 952500, 476250)),
+            p("", &inline_picture("rIdJ", "同图", 952500, 476250)),
+        ]
+        .concat(),
+    )
+    .image("rIdI", "image1.png", png(30, 20))
+    .image("rIdJ", "image2.png", png(30, 20));
     std::fs::create_dir_all(dir.join("assets")).unwrap();
     std::fs::write(dir.join("assets/image1.png"), b"user's own file").unwrap();
     let mut pkg = Package::open(Cursor::new(doc.bytes())).unwrap();
@@ -548,10 +601,21 @@ fn mdpack_typora_syntax_comes_back() {
 fn mdpack_academic_front_matter_and_tables() {
     let (md, _) = md_of_bytes(mdpack_docx("academic-zh.md"));
     assert!(md.starts_with("---\ntitle: 面向端侧部署的轻量级视觉 Transformer 研究\nsubtitle: A Lightweight Vision Transformer for On-Device Inference\nauthor: [张三, 李四, Jane Doe]\ndate: 2026 年 12 月\nabstract: |\n  视觉 Transformer"), "{md}");
-    assert!(md.contains("keywords: [视觉 Transformer, 模型压缩, 窗口注意力, on-device inference]\n---\n\n# 引言\n"), "{md}");
-    assert!(md.contains("2. 设计通道重参数化模块，训练时多分支、推理时单分支：\n   1. 训练阶段使用 $3\\times3$"), "{md}");
+    assert!(
+        md.contains(
+            "keywords: [视觉 Transformer, 模型压缩, 窗口注意力, on-device inference]\n---\n\n# 引言\n"
+        ),
+        "{md}"
+    );
+    assert!(
+        md.contains("2. 设计通道重参数化模块，训练时多分支、推理时单分支：\n   1. 训练阶段使用 $3\\times3$"),
+        "{md}"
+    );
     assert!(md.contains("```\nclass WindowAttention(nn.Module):\n    \"\"\"局部窗口注意力"), "{md}");
-    assert!(md.contains("| 模型 | 参数量 (M) | FLOPs (G) | 延迟 (ms) | Top-1 (%) |\n|---|--:|--:|--:|--:|"), "{md}");
+    assert!(
+        md.contains("| 模型 | 参数量 (M) | FLOPs (G) | 延迟 (ms) | Top-1 (%) |\n|---|--:|--:|--:|--:|"),
+        "{md}"
+    );
     assert!(md.contains("\\tag{2}\n$$"), "{md}");
     if cfg!(feature = "svg") {
         assert!(md.contains("![网络整体结构](assets/"), "{md}");
@@ -637,7 +701,13 @@ fn equations_round_trip_through_omml() {
             failures.push(format!("{tex}\n  -> {back}\n  {a}\n  {b}"));
         }
     }
-    assert!(failures.is_empty(), "{} of {} formulas changed:\n{}", failures.len(), formulas.len(), failures.join("\n\n"));
+    assert!(
+        failures.is_empty(),
+        "{} of {} formulas changed:\n{}",
+        failures.len(),
+        formulas.len(),
+        failures.join("\n\n")
+    );
 }
 
 /// Structure and text without run properties.
@@ -650,10 +720,13 @@ fn shape(omml: &str) -> String {
 }
 
 fn walk_shape(n: roxmltree::Node<'_, '_>, out: &mut String) {
-    let children: Vec<_> = n.children().filter(|c| c.is_element() && !c.tag_name().name().ends_with("Pr")).collect();
+    let children: Vec<_> =
+        n.children().filter(|c| c.is_element() && !c.tag_name().name().ends_with("Pr")).collect();
     match n.tag_name().name() {
         "r" => out.push_str(&children.iter().filter_map(|t| t.text()).collect::<String>()),
-        "oMath" | "e" | "sub" | "sup" | "num" | "den" | "deg" | "fName" | "lim" => children.iter().for_each(|c| walk_shape(*c, out)),
+        "oMath" | "e" | "sub" | "sup" | "num" | "den" | "deg" | "fName" | "lim" => {
+            children.iter().for_each(|c| walk_shape(*c, out))
+        }
         name => {
             out.push_str(name);
             out.push('(');
@@ -732,7 +805,8 @@ fn libreoffice_formulas_and_numbering() {
 #[test]
 fn libreoffice_resaved_mdpack_document() {
     let dir = tmp("resaved");
-    let mut pkg = Package::open(std::fs::File::open(fixture("libreoffice-resaved-academic.docx")).unwrap()).unwrap();
+    let mut pkg =
+        Package::open(std::fs::File::open(fixture("libreoffice-resaved-academic.docx")).unwrap()).unwrap();
     let report = wordread::import(&mut pkg, &dir, "academic", &ImportOptions::default()).unwrap();
     let md = std::fs::read_to_string(&report.markdown).unwrap();
     let expect = [
@@ -751,7 +825,11 @@ fn libreoffice_resaved_mdpack_document() {
         assert!(md.contains(e), "missing {e:?} in\n{md}");
     }
     assert_eq!(report.assets, 1);
-    assert!(report.counts.footnotes == 3 && report.counts.tables >= 2 && report.counts.equations >= 2, "{:?}", report.counts);
+    assert!(
+        report.counts.footnotes == 3 && report.counts.tables >= 2 && report.counts.equations >= 2,
+        "{:?}",
+        report.counts
+    );
     let picture = md.split("](assets/").nth(1).unwrap().split(')').next().unwrap();
     assert!(dir.join("assets").join(picture).is_file());
 }

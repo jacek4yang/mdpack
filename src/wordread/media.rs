@@ -121,10 +121,8 @@ fn split_name(name: &str, bytes: &[u8]) -> (String, &'static str) {
         "wmf" => "wmf",
         _ => "bin",
     });
-    let mut clean: String = stem
-        .chars()
-        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
-        .collect();
+    let mut clean: String =
+        stem.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect();
     clean = clean.trim_matches('-').chars().take(60).collect();
     if clean.is_empty() || safe_path(&clean).is_err() {
         clean = "image".into();
