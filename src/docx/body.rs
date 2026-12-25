@@ -202,6 +202,21 @@ impl<'a> Body<'a> {
         Ok(())
     }
 
+    // Flush a delayed figure/caption before starting the following source group.
+    // The ordinary writer calls the same release logic inside write_block.
+    pub(crate) fn release_before(&mut self, block: &Block<'_>, out: &mut String) {
+        let next = match &block.kind {
+            BlockKind::Table(_) => Next::Table,
+            BlockKind::Paragraph(content) => self.next_after_figure(content),
+            _ => Next::Other,
+        };
+        self.release(next, out);
+    }
+
+    pub(crate) fn release_end(&mut self, out: &mut String) {
+        self.release(Next::Other, out);
+    }
+
     pub fn block(&mut self, block: &Block<'_>, out: &mut String) -> Result<()> {
         self.write_block(block, Context::default(), out)
     }

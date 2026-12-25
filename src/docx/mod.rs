@@ -45,6 +45,7 @@ pub struct Options {
     pub force: bool,
     pub toc: bool,
     pub strict: bool,
+    pub portable: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -60,6 +61,9 @@ pub struct Summary {
 const CHUNK: usize = 64 * 1024;
 
 pub fn run(options: &Options, diag: &mut Diagnostics) -> Result<Summary> {
+    if options.portable {
+        return crate::portable::create(options, diag);
+    }
     let input = canonical(&options.input).map_err(|e| Error::at(&options.input, e))?;
     let dir = input.parent().unwrap_or(Path::new("."));
     let output = options.output.clone().unwrap_or_else(|| input.with_extension("docx"));
@@ -97,10 +101,44 @@ pub fn run(options: &Options, diag: &mut Diagnostics) -> Result<Summary> {
 pub fn convert<W: Write + std::io::Seek>(
     source: &str,
     base_dir: &Path,
+    cfg: Config,
+    modified: Option<SystemTime>,
+    w: W,
+    diag: &mut Diagnostics,
+) -> Result<(W, usize)> {
+    convert_inner(source, base_dir, cfg, modified, w, diag, None)
+}
+
+/// Source position of a native block and its private bookmark (if rendered).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub(crate) struct SourceGroup {
+    pub start: usize,
+    pub visible: bool,
+    pub heading: Option<u8>,
+    pub kind: String,
+    pub language: String,
+}
+
+pub(crate) fn convert_mapped<W: Write + std::io::Seek>(
+    source: &str,
+    base_dir: &Path,
+    cfg: Config,
+    modified: Option<SystemTime>,
+    w: W,
+    diag: &mut Diagnostics,
+    groups: &mut Vec<SourceGroup>,
+) -> Result<(W, usize)> {
+    convert_inner(source, base_dir, cfg, modified, w, diag, Some(groups))
+}
+
+fn convert_inner<W: Write + std::io::Seek>(
+    source: &str,
+    base_dir: &Path,
     mut cfg: Config,
     modified: Option<SystemTime>,
     w: W,
     diag: &mut Diagnostics,
+    mut groups: Option<&mut Vec<SourceGroup>>,
 ) -> Result<(W, usize)> {
     let normalized = normalize::normalize(source, &cfg);
     let outline = outline::outline(&normalized.text, &cfg);
@@ -129,14 +167,65 @@ pub fn convert<W: Write + std::io::Seek>(
     let mut out = String::with_capacity(CHUNK * 2);
     body.begin(&mut out)?;
     let mut blocks = parse::blocks(&normalized.text, &cfg);
-    while let Some(block) = blocks.next() {
-        for (offset, message) in blocks.take_problems() {
-            body.warn_at(offset, message);
+    if let Some(groups) = groups.as_deref_mut() {
+        package.write_body(&out)?;
+        out.clear();
+        let mut index = None;
+        // The prior group is only finalized after a delayed figure/caption is released.
+        while let Some(block) = blocks.next() {
+            for (offset, message) in blocks.take_problems() {
+                body.warn_at(offset, message);
+            }
+            body.release_before(&block, &mut out);
+            if let Some(i) = index {
+                mapped_xml(&mut package, &mut out, &mut groups[i], i)?;
+            } else if !out.is_empty() {
+                package.write_body(&out)?;
+                out.clear();
+            }
+            let heading = match &block.kind {
+                crate::markdown::ast::BlockKind::Heading { level, .. } => Some(*level),
+                _ => None,
+            };
+            use crate::markdown::ast::BlockKind::*;
+            let (kind, language) = match &block.kind {
+                Heading { .. } => ("heading", ""),
+                Paragraph(_) => ("paragraph", ""),
+                Table(_) => ("table", ""),
+                List(_) => ("list", ""),
+                Quote { .. } => ("quote", ""),
+                Code { lang, .. } => ("code", lang.as_ref()),
+                Math(_) => ("math", ""),
+                Aligned { .. } => ("aligned", ""),
+                FootnoteDefinition { .. } => ("footnote", ""),
+                Rule => ("rule", ""),
+                PageBreak => ("break", ""),
+                Toc => ("toc", ""),
+            };
+            groups.push(SourceGroup {
+                start: normalized.source_offset(block.offset),
+                visible: false,
+                heading,
+                kind: kind.to_owned(),
+                language: language.to_owned(),
+            });
+            index = Some(groups.len() - 1);
+            body.block(&block, &mut out)?;
         }
-        body.block(&block, &mut out)?;
-        if out.len() >= CHUNK {
-            package.write_body(&out)?;
-            out.clear();
+        body.release_end(&mut out);
+        if let Some(i) = index {
+            mapped_xml(&mut package, &mut out, &mut groups[i], i)?;
+        }
+    } else {
+        while let Some(block) = blocks.next() {
+            for (offset, message) in blocks.take_problems() {
+                body.warn_at(offset, message);
+            }
+            body.block(&block, &mut out)?;
+            if out.len() >= CHUNK {
+                package.write_body(&out)?;
+                out.clear();
+            }
         }
     }
     let parts = body.finish(&mut out)?;
@@ -158,6 +247,27 @@ pub fn convert<W: Write + std::io::Seek>(
         media: parts.media,
     })?;
     Ok((w, pictures))
+}
+
+fn mapped_xml<W: Write + std::io::Seek>(
+    package: &mut package::Package<W>,
+    xml: &mut String,
+    group: &mut SourceGroup,
+    index: usize,
+) -> Result<()> {
+    if !xml.is_empty() {
+        // Block-level bookmarks are legal children of w:body and do not change layout.
+        let id = 1_000_000_000usize + index;
+        if id > 2_000_000_000 {
+            return Err(Error::failed("too many source blocks"));
+        }
+        package.write_body(&format!("<w:bookmarkStart w:id=\"{id}\" w:name=\"mdpack_b{index}\"/>"))?;
+        package.write_body(xml)?;
+        package.write_body(&format!("<w:bookmarkEnd w:id=\"{id}\"/>"))?;
+        xml.clear();
+        group.visible = true;
+    }
+    Ok(())
 }
 
 /// Read the whole input for benchmarks and tests without touching the disk.

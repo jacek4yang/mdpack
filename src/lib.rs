@@ -21,6 +21,7 @@ pub mod markdown;
 pub mod math;
 pub mod pack;
 pub mod picture;
+pub mod portable;
 pub mod text;
 
 pub use error::{Error, Result};

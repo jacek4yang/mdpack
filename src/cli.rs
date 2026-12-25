@@ -8,7 +8,7 @@ use lexopt::prelude::*;
 
 use crate::config::DEFAULT_TOML;
 use crate::diag::Diagnostics;
-use crate::{Error, Result, docx, pack};
+use crate::{Error, Result, docx, pack, portable};
 
 const USAGE: &str = "\
 mdpack: make Markdown portable, or typeset it for Word
@@ -16,6 +16,8 @@ mdpack: make Markdown portable, or typeset it for Word
 USAGE:
     mdpack pack [OPTIONS] <FILE.md>     zip the document with every local file it uses
     mdpack docx [OPTIONS] <FILE.md>     write an editable Word document
+    mdpack unpack [--original] <FILE.docx>  restore a portable Markdown project
+    mdpack strip [OPTIONS] <FILE.docx>     remove embedded source from a copy
     mdpack <FILE.md>                    same as `mdpack pack`
 
 Run `mdpack pack --help` or `mdpack docx --help` for the options.
@@ -54,6 +56,7 @@ OPTIONS:
     -f, --force           Overwrite the output if it exists
     -c, --config <FILE>   Style configuration. Default: mdpack.toml next to the document,
                           then ~/.config/mdpack/config.toml (%APPDATA%\\mdpack on Windows)
+        --portable        Embed the Markdown project and source map in the DOCX
         --toc             Insert a table of contents
         --print-config    Print the default configuration with comments and exit
         --strict          Fail if anything is missing or only approximated
@@ -68,6 +71,8 @@ enum Command {
     Print(&'static str),
     Pack { options: pack::Options, verbose: bool, quiet: bool },
     Docx { options: docx::Options, quiet: bool },
+    Unpack(portable::UnpackOptions),
+    Strip { input: PathBuf, output: PathBuf, force: bool },
 }
 
 pub fn main() -> ExitCode {
@@ -91,6 +96,8 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
         None => Err(Error::Usage("missing command".into())),
         Some("docx") => parse_docx(args.skip(1)),
         Some("pack") => parse_pack(args.skip(1)),
+        Some("unpack") => parse_portable(args.skip(1), false),
+        Some("strip") => parse_portable(args.skip(1), true),
         Some("help" | "-h" | "--help") => Ok(Command::Print(USAGE)),
         Some("-V" | "--version") => Ok(Command::Print(concat!("mdpack ", env!("CARGO_PKG_VERSION"), "\n"))),
         // The previous version had no subcommands.
@@ -133,6 +140,7 @@ fn parse_docx(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
             Short('f') | Long("force") => options.force = true,
             Short('c') | Long("config") => options.config = Some(parser.value()?.into()),
             Long("toc") => options.toc = true,
+            Long("portable") => options.portable = true,
             Long("strict") => options.strict = true,
             Short('q') | Long("quiet") => quiet = true,
             Value(v) => set_input(&mut input, v)?,
@@ -141,6 +149,33 @@ fn parse_docx(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
     }
     options.input = input.ok_or_else(|| Error::Usage("missing input file".into()))?;
     Ok(Command::Docx { options, quiet })
+}
+
+const UNPACK_USAGE: &str = "mdpack unpack [--original] [-o DIR] FILE.docx\nRestore a source project; reconcile supported Word edits by default. --original explicitly restores the embedded snapshot. The output directory must not exist.\n";
+const STRIP_USAGE: &str = "mdpack strip [-f] [-o FILE.docx] FILE.docx\nCreate a normal Word copy without embedded mdpack source. Default: FILE.clean.docx.\n";
+
+fn parse_portable(args: impl IntoIterator<Item = OsString>, strip: bool) -> Result<Command> {
+    let mut parser = lexopt::Parser::from_args(args);
+    let (mut input, mut output, mut original, mut force) = (None, None, false, false);
+    while let Some(arg) = parser.next()? {
+        match arg {
+            Short('h') | Long("help") => {
+                return Ok(Command::Print(if strip { STRIP_USAGE } else { UNPACK_USAGE }));
+            }
+            Short('o') | Long("output") => output = Some(PathBuf::from(parser.value()?)),
+            Long("original") if !strip => original = true,
+            Short('f') | Long("force") if strip => force = true,
+            Value(v) => set_input(&mut input, v)?,
+            other => return Err(other.unexpected().into()),
+        }
+    }
+    let input = input.ok_or_else(|| Error::Usage("missing DOCX file".into()))?;
+    if strip {
+        let output = output.unwrap_or_else(|| input.with_extension("clean.docx"));
+        Ok(Command::Strip { input, output, force })
+    } else {
+        Ok(Command::Unpack(portable::UnpackOptions { input, output, original }))
+    }
 }
 
 fn set_input(slot: &mut Option<PathBuf>, value: OsString) -> Result<()> {
@@ -167,6 +202,24 @@ fn execute(command: Command) -> Result<ExitCode> {
                 }
                 println!("wrote {} ({}, {})", s.output.display(), count(s.pictures, "image"), size(s.bytes));
             }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Unpack(options) => {
+            let s = portable::unpack(&options)?;
+            if options.original && s.edited {
+                eprintln!("warning: restored original snapshot, not Word edits");
+            }
+            println!(
+                "restored {} ({} unchanged source groups, {} edits)",
+                s.markdown.display(),
+                s.reused,
+                s.rewritten
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Strip { input, output, force } => {
+            portable::strip(&input, &output, force)?;
+            println!("wrote {}", output.display());
             Ok(ExitCode::SUCCESS)
         }
         Command::Pack { options, verbose, quiet } => {

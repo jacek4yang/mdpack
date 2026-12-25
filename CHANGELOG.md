@@ -13,3 +13,10 @@
 - Native Mermaid, flow and sequence rendering with a source fallback on errors.
 
 See the README for limitations, supported formats and reproducible build instructions.
+
+## 1.2.0-dev (development branch)
+
+- Added opt-in portable DOCX, restoring the packed Markdown project with original assets and configuration.
+- Native Word source mapping with semantic comparison and partial edit reconciliation.
+- Explicit original-snapshot recovery and a clean DOCX export that strips embedded mdpack source metadata.
+- Reject ambiguous edits and unsafe archive paths rather than silently dropping data.

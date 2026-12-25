@@ -171,3 +171,39 @@ cargo bench           # `cargo bench -- 50` for 50 MB inputs
 ```
 
 `examples/` holds the test documents, `samples/` what mdpack makes of them. All figures in the example paper are invented.
+
+## Portable DOCX (development preview)
+
+The optional portable mode combines the two existing workflows in one standard Word document:
+
+```sh
+mdpack docx note.md --portable
+mdpack unpack note.docx                 # note-markdown/note.md, assets/, mdpack.toml
+mdpack unpack note.docx --original      # explicitly restore the pre-edit snapshot
+mdpack strip note.docx                  # note.clean.docx, without the embedded source
+```
+
+`--portable` uses the normal Markdown asset collector, requires every local reference to resolve, and stores the
+resulting Markdown project (with rewritten local paths), applied style configuration and source map in a related
+Office Open XML custom XML part. No macros or Office add-in are required. The ordinary document content remains
+native editable WordprocessingML. Unchanged sources are restored byte-for-byte **relative to the packed
+Markdown**, with original binary assets intact. The original Markdown and all collected local attachments remain
+present even if edited or deleted in Word; use `strip` before sending a copy that must not expose its source.
+This is not a general document-redaction tool; ordinary Word revisions, comments and other hidden metadata require
+their own review.
+
+Native edits: invisible, unique block bookmarks track Markdown source byte ranges. The reader computes semantic
+fingerprints and reuses the original source for unchanged groups, including literal math and diagram code.
+Supported changed content is translated from Word XML (paragraphs, headings, ordinary inline formatting and links,
+simple lists, regular tables, embedded pictures, common native math, and source-code paragraphs). Supported
+insertions, deletions and reordering are applied in the Word order. New images are written into `assets/` by hash.
+If the mapping or an edited construct cannot be represented safely, unpack fails without publishing a partial
+project. `--original` remains an explicit recovery path. In particular, edits to footnotes, generated front-matter
+or contents, merged/nested tables, complex equations, and rendered diagram images may require manual reconciliation.
+At this development stage, structural tests simulate Word edits. Real editor save behavior and bookmark retention
+must be validated separately in Microsoft Word, WPS, and LibreOffice before claiming editor compatibility.
+An editor may remove custom XML or rewrite bookmarks; the original document is never overwritten automatically.
+
+`unpack -o DIR` requires a new output directory; source archives are size-limited, checked for unsafe paths and
+duplicate names, and hashed before extraction. `strip -o FILE.docx` preserves native Word content and unrelated
+custom XML, deleting only mdpack source metadata and its mapping bookmarks.

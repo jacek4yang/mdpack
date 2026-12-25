@@ -1,0 +1,33 @@
+name: Portable DOCX compatibility
+on:
+  push:
+    branches: [feature/portable-docx]
+permissions:
+  contents: read
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.95.0 --profile minimal
+      - run: cargo +1.95.0 test --locked
+  libreoffice:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libreoffice-writer python3-uno
+      - run: rustup toolchain install 1.95.0 --profile minimal
+      - run: cargo +1.95.0 build --locked --no-default-features
+      - name: Open, edit and save in LibreOffice
+        run: |
+          mkdir -p compatibility
+          python3 dev/portable-office-check.py target/debug/mdpack compatibility
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: libreoffice-receipt
+          path: compatibility/
