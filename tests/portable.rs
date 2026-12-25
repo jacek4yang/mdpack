@@ -167,3 +167,24 @@ fn cosmetic_run_split_and_bookmark_renumber() {
     ok(cli(p, &["unpack", "saved.docx", "-o", "restored"]));
     assert_eq!(fs::read_to_string(p.join("restored/note.md")).unwrap(), source);
 }
+
+#[test]
+fn real_libreoffice_saved_fixture_reconciles_and_strips() {
+    // Actual LibreOffice Writer edit-and-save from GitHub Actions
+    // (run 51831807539); the editor moved bookmarks into paragraphs,
+    // renumbered IDs and cloned an identical page-number footer.
+    let t = tempfile::tempdir().unwrap();
+    let p = t.path();
+    fs::write(p.join("saved.docx"), include_bytes!("fixtures/portable-libreoffice-edit.docx")).unwrap();
+    ok(cli(p, &["unpack", "saved.docx", "-o", "restored"]));
+    let got = fs::read_to_string(p.join("restored/fixture.md")).unwrap();
+    assert_eq!(got, "# Research\n\nEdited inside LibreOffice.\n\nKeep **this** original block.\n");
+    ok(cli(p, &["strip", "saved.docx", "-o", "clean.docx"]));
+    let mut clean = ZipArchive::new(fs::File::open(p.join("clean.docx")).unwrap()).unwrap();
+    assert!(clean.by_name("customXml/item1.xml").is_err());
+    assert!(
+        String::from_utf8(bytes(&p.join("clean.docx"), "word/document.xml"))
+            .unwrap()
+            .contains("Edited inside LibreOffice.")
+    );
+}

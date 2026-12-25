@@ -150,6 +150,7 @@ impl WordData {
             rels.insert(id.to_owned(), (path, external));
         }
         aux.sort();
+        aux.dedup(); // writers may clone identical header/footer parts per page type
         let mut numbered = HashMap::new();
         if z.index_for_name("word/numbering.xml").is_some() {
             let raw = read_text(z, "word/numbering.xml", 16 * 1024 * 1024)?;
@@ -805,6 +806,14 @@ fn render_nodes(
             }
             let mut lines = Vec::new();
             for n in nodes {
+                if !w(*n, "p")
+                    || !matches!(style(*n), "SourceCode" | "Spacer")
+                    || n.descendants()
+                        .any(|x| w(x, "drawing") || w(x, "pict") || m(x, "oMath") || w(x, "hyperlink"))
+                {
+                    return Err(err("new or unsupported content inside edited code range"));
+                }
+
                 for p in n.descendants().filter(|x| w(*x, "p") && style(*x) == "SourceCode") {
                     let text: String = p
                         .descendants()
@@ -831,6 +840,16 @@ fn render_nodes(
             return Err(err("edited code block structure is not recognizable"));
         }
         if g.kind == "math" {
+            if nodes.iter().any(|n| {
+                w(*n, "tbl")
+                    || n.descendants().any(|x| {
+                        w(x, "t") && x.text().is_some_and(|t| !t.trim().is_empty()) || w(x, "drawing")
+                    })
+            }) {
+                return Err(err(
+                    "numbered equation or mixed content cannot be reconstructed without losing text",
+                ));
+            }
             let eq: Vec<_> = nodes
                 .iter()
                 .flat_map(|n| n.descendants())
@@ -881,6 +900,9 @@ pub(super) fn reconcile<Rd: Read + Seek>(
         ));
     }
     let doc = xml(&data.document)?;
+    if doc.descendants().any(|n| w(n, "ins") || w(n, "del") || w(n, "moveFrom") || w(n, "moveTo")) {
+        return Err(err("unresolved Word tracked changes: accept or reject them in a copy before unpacking"));
+    }
     let seg = segments(&doc)?;
     let groups = &manifest.groups;
     if groups.iter().enumerate().any(|(i, g)| {
@@ -945,6 +967,13 @@ pub(super) fn reconcile<Rd: Read + Seek>(
                     return Err(err("multiple source blocks share one byte range; cannot replace safely"));
                 }
                 let old = slice(i);
+                if group.kind == "math"
+                    && ["\\label", "\\tag", "\\begin", "\\ref", "\\eqref"].iter().any(|m| old.contains(m))
+                {
+                    return Err(err(
+                        "edited equation has labels, tags, references or environments not safely reversible yet",
+                    ));
+                }
                 // A block span can include reference definitions ignored by the
                 // Markdown parser. Do not drop them on editing.
                 let suffix =

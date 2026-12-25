@@ -200,8 +200,9 @@ insertions, deletions and reordering are applied in the Word order. New images a
 If the mapping or an edited construct cannot be represented safely, unpack fails without publishing a partial
 project. `--original` remains an explicit recovery path. In particular, edits to footnotes, generated front-matter
 or contents, merged/nested tables, complex equations, and rendered diagram images may require manual reconciliation.
-At this development stage, structural tests simulate Word edits. Real editor save behavior and bookmark retention
-must be validated separately in Microsoft Word, WPS, and LibreOffice before claiming editor compatibility.
+Structural tests simulate Word edits; a real LibreOffice Writer edit-and-save fixture also verifies a changed
+paragraph and an unchanged formatted paragraph. Microsoft Word and WPS round trips, complex elements and
+editor-version-specific behavior require separate compatibility checks.
 An editor may remove custom XML or rewrite bookmarks; the original document is never overwritten automatically.
 
 `unpack -o DIR` requires a new output directory; source archives are size-limited, checked for unsafe paths and
