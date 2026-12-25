@@ -52,6 +52,14 @@ struct Manifest {
     /// The mdpack version that wrote the payload (absent before 1.2).
     #[serde(default)]
     generator: String,
+    /// How `group_hashes` were computed: 1 before 1.2, when they hashed debug
+    /// output of the block reader; see `word::FINGERPRINT`.
+    #[serde(default = "first_fingerprint")]
+    fingerprint: u32,
+}
+
+fn first_fingerprint() -> u32 {
+    1
 }
 
 #[derive(Debug, Clone, Default)]
@@ -307,6 +315,7 @@ pub fn create(options: &docx::Options, diag: &mut Diagnostics) -> Result<docx::S
         body_hash: inspected.body_hash,
         auxiliary_hash: inspected.auxiliary_hash,
         generator: concat!("mdpack ", env!("CARGO_PKG_VERSION")).to_owned(),
+        fingerprint: word::FINGERPRINT,
     };
     // XML only, with two bounded base64 fields. A real custom XML package part
     // is used rather than an unreferenced file trailing a DOCX zip.

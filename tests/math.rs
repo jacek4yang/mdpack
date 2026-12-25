@@ -285,3 +285,15 @@ fn physics_macros_are_opt_in() {
     assert!(output.omml.contains("<m:f>"), "{}", output.omml);
     assert!(output.problems.is_empty(), "{:?}", output.problems);
 }
+
+#[test]
+fn half_open_interval_survives_libreoffice() {
+    // LibreOffice drops a formula from an unmatched `[` on, so the portable
+    // variant sets `[a,b)` as a delimiter pair; Word keeps plain characters.
+    let out = convert(r"Q = f(B \cap [a, b))");
+    assert_eq!(shape(r"Q = f(B \cap [a, b))"), "Q=f(B∩[a,b))");
+    let portable = out.fallback.expect("a portable variant");
+    assert!(portable.contains("<m:begChr m:val=\"[\"/>"), "{portable}");
+    assert!(portable.contains("<m:endChr m:val=\")\"/>"), "{portable}");
+    assert!(convert(r"f(x) + [y]").fallback.is_none());
+}

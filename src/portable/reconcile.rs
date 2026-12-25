@@ -215,12 +215,7 @@ fn tokens(n: Node<'_, '_>, d: &WordData, f: &mut Formats, out: &mut Vec<Tok>) ->
         for row in n.children().filter(|x| w(*x, "tr")) {
             out.push(Tok::Open("tr".into()));
             for cell in row.children().filter(|x| w(*x, "tc")) {
-                let mut sig = String::from("tc");
-                if let Some(p) = child(cell, "tcPr") {
-                    for q in p.children().filter(|x| w(*x, "gridSpan") || w(*x, "vMerge")) {
-                        word::canonical(q, &mut sig);
-                    }
-                }
+                let sig = format!("tc{}", word::cell_merge(cell));
                 out.push(Tok::Open(sig));
                 for c in cell.children().filter(|x| x.is_element() && !w(*x, "tcPr") && !is_ignored(*x)) {
                     tokens(c, d, f, out)?;
@@ -292,6 +287,32 @@ fn loose(n: Node<'_, '_>, d: &WordData, f: &mut Formats) -> Result<String> {
         }
     }
     Ok(out)
+}
+
+/// Whether a block of the edited document reads like the recovered one once
+/// the formulas the editor emptied stand for whatever the source has there.
+fn emptied_alike(recovered: &str, edited: &str) -> bool {
+    let marker = format!("\u{1}{:?}\u{1}", Tok::Atom(word::EMPTY_MATH.into()));
+    if !edited.contains(&marker) {
+        return false;
+    }
+    let mut rest = recovered;
+    let mut parts = edited.split(marker.as_str()).peekable();
+    let first = parts.next().unwrap_or("");
+    let Some(r) = rest.strip_prefix(first) else { return false };
+    rest = r;
+    while let Some(part) = parts.next() {
+        // Exactly one formula atom stands in for the emptied one.
+        let Some(r) = rest.strip_prefix("\u{1}Atom(\"math:") else { return false };
+        let Some(end) = r.find("\")\u{1}") else { return false };
+        rest = &r[end + 3..];
+        if parts.peek().is_none() {
+            return rest == part;
+        }
+        let Some(r) = rest.strip_prefix(part) else { return false };
+        rest = r;
+    }
+    false
 }
 
 fn preview(n: Node<'_, '_>) -> String {
@@ -507,6 +528,8 @@ struct Patcher<'s> {
     source: &'s str,
     map: &'s SourceMap,
     groups: &'s [SourceGroup],
+    /// Formulas the editor emptied, kept as in the source.
+    emptied: std::cell::RefCell<std::collections::BTreeSet<usize>>,
 }
 
 /// Old tokens of a chunk with their source characters.
@@ -611,6 +634,15 @@ impl Patcher<'_> {
         }
         let prev = del.start.checked_sub(1).and_then(|k| self.src(m, k).map(|s| (k, s)));
         let next = self.src(m, del.end).map(|s| (del.end, s));
+        // A formula the editor emptied when it saved: the source keeps it.
+        if let ([Tok::Atom(a)], [Tok::Atom(b)]) = (o, n)
+            && a.starts_with("math:")
+            && b == word::EMPTY_MATH
+        {
+            let at = prev.map(|(_, p)| p.end).or(next.map(|(_, q)| q.start)).unwrap_or(span.start);
+            self.emptied.borrow_mut().insert(at);
+            return Some((at..at, String::new()));
+        }
         let fmt_of = |k: usize| match old.toks[k] {
             Tok::Char(_, f) => Some(f),
             _ => None,
@@ -806,18 +838,27 @@ pub(super) fn reconcile<Rd: Read + Seek>(
             .zip(&manifest.groups)
             .any(|(a, b)| a.start != b.start || a.visible != b.visible)
     {
+        if std::env::var_os("MDPACK_DEBUG").is_some() {
+            eprintln!("snapshot groups differ; falling back to bookmarks");
+        }
         return Ok(None);
     }
     let mut old_zip = ZipArchive::new(Cursor::new(before.bytes.as_slice()))?;
     let mut old_data = WordData::load(&mut old_zip)?;
     let old_xml = std::mem::take(&mut old_data.document);
     let old_doc = word::xml(&old_xml)?;
-    {
+    // Fingerprints written by an older mdpack cannot be compared; the snapshot is
+    // then trusted as typeset, and the final verification catches a difference.
+    let older = manifest.fingerprint != word::FINGERPRINT;
+    if !older {
         // Without labels, as when the manifest was written.
         for s in word::segments(&old_doc)? {
             if let Some(id) = s.id
                 && manifest.group_hashes.get(&id) != Some(&word::fingerprint(&s.nodes, &old_data)?)
             {
+                if std::env::var_os("MDPACK_DEBUG").is_some() {
+                    eprintln!("snapshot group {id} renders differently; falling back to bookmarks");
+                }
                 return Ok(None);
             }
         }
@@ -826,6 +867,9 @@ pub(super) fn reconcile<Rd: Read + Seek>(
     let xml = std::mem::take(&mut data.document);
     let doc = word::xml(&xml)?;
     let mut out = Outcome::default();
+    if older {
+        out.note(Level::Info, "written by an older mdpack: blocks matched by content");
+    }
 
     // Parts that do not come from the Markdown body.
     let tracked = doc.descendants().any(|n| w(n, "ins") || w(n, "del") || w(n, "moveFrom") || w(n, "moveTo"));
@@ -885,8 +929,21 @@ pub(super) fn reconcile<Rd: Read + Seek>(
     let fps = |b: &Blocks, d: &WordData| -> Result<Vec<String>> {
         b.nodes.iter().map(|n| word::fingerprint(&[*n], d)).collect()
     };
-    let old_fp = fps(&old_blocks, &old_data)?;
+    let mut old_fp = fps(&old_blocks, &old_data)?;
     let cur_fp = fps(&cur, &data)?;
+    // Where mdpack wrote alternatives (equations for Word and for LibreOffice), the
+    // editor kept one of them: match on whichever it kept.
+    old_data.fallback.set(true);
+    let fallback_fp = fps(&old_blocks, &old_data)?;
+    old_data.fallback.set(false);
+    {
+        let current: HashSet<&str> = cur_fp.iter().map(String::as_str).collect();
+        for (fp, alt) in old_fp.iter_mut().zip(&fallback_fp) {
+            if fp != alt && !current.contains(fp.as_str()) && current.contains(alt.as_str()) {
+                *fp = alt.clone();
+            }
+        }
+    }
     // The contents is regenerated by editors: it never takes part in matching.
     let old_keep: Vec<usize> = (0..old_fp.len()).filter(|&i| !old_blocks.toc[i]).collect();
     let cur_keep: Vec<usize> = (0..cur_fp.len()).filter(|&i| !cur.toc[i]).collect();
@@ -911,6 +968,29 @@ pub(super) fn reconcile<Rd: Read + Seek>(
             && old_group[o].is_some()
         {
             matched[i] = Some(o);
+        }
+    }
+    if std::env::var_os("MDPACK_DEBUG").is_some() {
+        for i in 0..cur.nodes.len() {
+            if matched[i].is_none() && !cur.toc[i] {
+                let g = cur.hints[i];
+                let o = g.and_then(|g| group_nodes.get(&g)).map(|r| r.start);
+                let sig = |n: Node, d: &WordData| {
+                    if w(n, "p") {
+                        word::paragraph_signature(n, d).unwrap_or_default()
+                    } else {
+                        n.descendants()
+                            .filter(|x| w(*x, "p"))
+                            .map(|x| word::paragraph_signature(x, d).unwrap_or_default())
+                            .collect::<Vec<_>>()
+                            .join("\n     | ")
+                    }
+                };
+                eprintln!("UNMATCHED {i} hint {g:?}\n  new {}", sig(cur.nodes[i], &data));
+                if let Some(o) = o {
+                    eprintln!("  old {}", sig(old_blocks.nodes[o], &old_data));
+                }
+            }
         }
     }
     let mut labels: Vec<Label> = (0..cur.nodes.len())
@@ -1081,7 +1161,47 @@ pub(super) fn reconcile<Rd: Read + Seek>(
         }
     }
 
-    let patcher = Patcher { source, map: &source_map(source, &cfg), groups };
+    // An edit over several groups whose blocks each still belong to one of them
+    // in order is several edits: one group that cannot be patched (a numbered
+    // equation) then leaves its neighbours patched in place.
+    let mut split: Vec<Item> = Vec::with_capacity(items.len());
+    let mut moved: Vec<usize> = Vec::with_capacity(items.len());
+    let mut direct: Vec<(usize, usize)> = Vec::new();
+    for item in items {
+        if let Item::Edit { groups: r, nodes, rewrite: false } = &item
+            && r.len() > 1
+        {
+            let owner: Vec<Option<usize>> = nodes
+                .iter()
+                .map(|&n| match labels[n] {
+                    Label::Group(g) if r.contains(&g) => Some(g),
+                    _ => None,
+                })
+                .collect();
+            let ordered = owner.iter().all(Option::is_some) && owner.windows(2).all(|w| w[0] <= w[1]);
+            if ordered && r.clone().all(|g| owner.contains(&Some(g))) {
+                moved.push(split.len());
+                for g in r.clone() {
+                    let nodes: Vec<usize> =
+                        nodes.iter().zip(&owner).filter(|(_, o)| **o == Some(g)).map(|(n, _)| *n).collect();
+                    direct.extend(nodes.iter().map(|&n| (n, split.len())));
+                    split.push(Item::Edit { groups: g..g + 1, nodes, rewrite: false });
+                }
+                continue;
+            }
+        }
+        moved.push(split.len());
+        split.push(item);
+    }
+    let mut items = split;
+    for k in item_of.iter_mut() {
+        *k = k.map(|i| moved[i]);
+    }
+    for (n, k) in direct {
+        item_of[n] = Some(k);
+    }
+
+    let patcher = Patcher { source, map: &source_map(source, &cfg), groups, emptied: Default::default() };
     let span_of = |r: &Range<usize>| -> Range<usize> {
         let start = groups[r.start].start;
         let next = groups.get(r.end).map_or(source.len(), |g| g.start);
@@ -1135,8 +1255,23 @@ pub(super) fn reconcile<Rd: Read + Seek>(
             .filter(|&k| !after_blocks.toc[k])
             .map(|k| loose(after_blocks.nodes[k], &after_data, &mut formats))
             .collect::<Result<_>>()?;
-        let y: Vec<String> =
+        let mut y: Vec<String> =
             cur_keep.iter().map(|&k| loose(cur.nodes[k], &data, &mut formats)).collect::<Result<_>>()?;
+        // A block whose formula the editor emptied reads as the recovered block
+        // that has the source's formula in its place.
+        for k in 0..y.len() {
+            let near = |j: usize| j.abs_diff(k * x.len() / y.len().max(1));
+            if let Some(j) = (0..x.len()).filter(|&j| emptied_alike(&x[j], &y[k])).min_by_key(|&j| near(j)) {
+                y[k] = x[j].clone();
+            }
+        }
+        // Empty paragraphs carry nothing back to Markdown; editors add and drop
+        // them around page and section breaks.
+        let empty = "\u{1}Ptext:None\u{1}";
+        let x: Vec<String> = x.into_iter().filter(|s| s != empty).collect();
+        let (keep_y, y): (Vec<usize>, Vec<String>) =
+            y.into_iter().enumerate().filter(|(_, s)| s != empty).map(|(k, s)| (cur_keep[k], s)).unzip();
+        let cur_keep = keep_y;
         let mut bad: Vec<usize> = Vec::new();
         let mut same_count = 0;
         for op in diff(&x, &y) {
@@ -1150,6 +1285,18 @@ pub(super) fn reconcile<Rd: Read + Seek>(
         }
         bad.sort_unstable();
         bad.dedup();
+        if std::env::var_os("MDPACK_DEBUG").is_some() {
+            for op in diff(&x, &y) {
+                if !matches!(op, DiffOp::Equal { .. }) {
+                    for k in op.old_range() {
+                        eprintln!("VERIFY recovered {}", x[k].replace(['\u{1}', '\u{2}', '\u{3}'], "|"));
+                    }
+                    for k in op.new_range() {
+                        eprintln!("VERIFY edited    {}", y[k].replace(['\u{1}', '\u{2}', '\u{3}'], "|"));
+                    }
+                }
+            }
+        }
         stats.verified = (same_count, cur_keep.len());
         let retry: HashSet<usize> =
             bad.iter().filter_map(|&n| item_of[n]).filter(|k| patched_items.contains(k)).collect();
@@ -1172,6 +1319,17 @@ pub(super) fn reconcile<Rd: Read + Seek>(
         }
     }
     stats.findings.splice(0..0, out.findings);
+    let emptied = patcher.emptied.borrow().len();
+    if emptied > 0 {
+        stats.note(
+            Level::Approximate,
+            format!(
+                "{emptied} inline formula{} came back empty from the editor and {} kept as in the source",
+                if emptied == 1 { "" } else { "s" },
+                if emptied == 1 { "was" } else { "were" }
+            ),
+        );
+    }
     stats.notes = notes.edits.len() + notes.added.len();
     stats.markdown = text;
     let lossy = stats.findings.iter().filter(|f| f.level == Level::Lossy).count();
@@ -1691,7 +1849,7 @@ fn footnotes<Rd: Read + Seek>(
         })
     };
     let map = source_map(source, cfg);
-    let patcher = Patcher { source, map: &map, groups: &before.groups };
+    let patcher = Patcher { source, map: &map, groups: &before.groups, emptied: Default::default() };
     for (c, o) in pairs {
         let id = &cur_refs[c];
         let label = match o {
@@ -1776,6 +1934,7 @@ fn clone_data(d: &WordData) -> WordData {
         auxiliary_hash: d.auxiliary_hash.clone(),
         note_labels: d.note_labels.clone(),
         assets: d.assets.clone(),
+        fallback: d.fallback.clone(),
     }
 }
 

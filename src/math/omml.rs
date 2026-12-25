@@ -431,6 +431,38 @@ impl Writer<'_> {
         let start = self.out.len();
         let mut nodes = Vec::new();
         flatten(n, &mut nodes);
+        // A half-open interval such as `[a,b)`: LibreOffice cannot read its
+        // brackets as characters and drops the formula from them on, but it
+        // keeps them as a delimiter pair.
+        let pairs = mismatched_brackets(&nodes);
+        if !pairs.is_empty() {
+            if !self.portable {
+                self.word_only = true;
+            } else {
+                let mut row = Vec::with_capacity(nodes.len());
+                let mut i = 0;
+                while i < nodes.len() {
+                    if let Some(&(_, end)) = pairs.iter().find(|(s, _)| *s == i) {
+                        let text = |n: &Node| match n {
+                            Node::Symbol { text, .. } => text.clone(),
+                            _ => String::new(),
+                        };
+                        row.push(Node::Fence {
+                            open: text(nodes[i]),
+                            close: text(nodes[end]),
+                            separator: "|".into(),
+                            parts: vec![Node::Row(nodes[i + 1..end].iter().map(|n| (*n).clone()).collect())],
+                        });
+                        i = end + 1;
+                    } else {
+                        row.push(nodes[i].clone());
+                        i += 1;
+                    }
+                }
+                self.content(&Node::Row(row), spaced);
+                return;
+            }
+        }
         let lonely = |n: &&Node| matches!(n, Node::Symbol { class: Class::Op | Class::Rel, .. });
         let sign = |n: &Node| matches!(n, Node::Symbol { text, .. } if matches!(text.as_str(), "+" | "−" | "±" | "∓"));
         let solid = nodes.iter().filter(|n| !matches!(n, Node::Space(_))).count();
@@ -554,6 +586,30 @@ impl Writer<'_> {
 }
 
 /// The atoms of nested rows in order.
+/// Outermost pairs of an opening and a closing bracket of different kinds,
+/// such as `[` … `)`, among the nodes of one row.
+fn mismatched_brackets(nodes: &[&Node]) -> Vec<(usize, usize)> {
+    let mut stack: Vec<(usize, char)> = Vec::new();
+    let mut pairs: Vec<(usize, usize)> = Vec::new();
+    for (i, n) in nodes.iter().enumerate() {
+        let Node::Symbol { text, .. } = n else { continue };
+        match text.as_str() {
+            "(" => stack.push((i, '(')),
+            "[" => stack.push((i, '[')),
+            ")" | "]" => {
+                let Some((open, kind)) = stack.pop() else { continue };
+                let closes = if text == ")" { '(' } else { '[' };
+                if kind != closes {
+                    pairs.retain(|&(s, _)| s < open);
+                    pairs.push((open, i));
+                }
+            }
+            _ => {}
+        }
+    }
+    pairs
+}
+
 fn flatten<'n>(n: &'n Node, out: &mut Vec<&'n Node>) {
     match n {
         Node::Row(nodes) => nodes.iter().for_each(|n| flatten(n, out)),

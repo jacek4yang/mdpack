@@ -84,6 +84,9 @@ pub(super) struct WordData {
     /// Content digest -> existing project-relative path, so that a rewritten block
     /// keeps referring to the project's own picture rather than a copy.
     pub(super) assets: HashMap<String, String>,
+    /// Read `mc:AlternateContent` by its fallback (what LibreOffice keeps) rather
+    /// than its first choice (what Word keeps).
+    pub(super) fallback: std::cell::Cell<bool>,
 }
 impl WordData {
     pub(super) fn load<Rd: Read + Seek>(z: &mut ZipArchive<Rd>) -> Result<Self> {
@@ -191,6 +194,7 @@ impl WordData {
             auxiliary_hash: digest(aux.join("\n").as_bytes()),
             note_labels: HashMap::new(),
             assets: HashMap::new(),
+            fallback: Default::default(),
         })
     }
 }
@@ -306,7 +310,10 @@ pub(super) fn canonical(n: Node<'_, '_>, out: &mut String) {
         out.push(';');
     }
     out.push('>');
-    if matches!(name, "t" | "instrText" | "delText") {
+    if name == "instrText" {
+        // Editors trim and respace field instructions when they save.
+        out.push_str(&n.text().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" "));
+    } else if matches!(name, "t" | "delText") {
         out.push_str(n.text().unwrap_or(""));
     }
     for c in n.children().filter(|c| c.is_element()) {
@@ -315,6 +322,21 @@ pub(super) fn canonical(n: Node<'_, '_>, out: &mut String) {
     out.push_str("</");
     out.push_str(name);
     out.push('>');
+}
+
+/// How a table cell spans columns and rows, spelled the same whether the
+/// editor writes the default `continue` of a vertical merge or leaves it out.
+pub(super) fn cell_merge(cell: Node<'_, '_>) -> String {
+    let mut sig = String::new();
+    if let Some(p) = child(cell, "tcPr") {
+        if let Some(span) = child(p, "gridSpan").and_then(|g| val(g, "val")).filter(|v| *v != "1") {
+            sig.push_str(&format!("<span {span}>"));
+        }
+        if let Some(merge) = child(p, "vMerge") {
+            sig.push_str(if val(merge, "val") == Some("restart") { "<vMerge restart>" } else { "<vMerge>" });
+        }
+    }
+    sig
 }
 
 #[derive(Debug, Clone)]
@@ -420,6 +442,26 @@ pub(super) enum Piece {
     Text(Format, String),
     Other { signature: String, markdown: Option<String> },
 }
+/// A web address as editors leave it: LibreOffice adds the `/` of an empty path.
+pub(super) fn same_url(url: &str) -> &str {
+    match url.split_once("://") {
+        Some((_, rest)) if rest.find('/') == Some(rest.len() - 1) => &url[..url.len() - 1],
+        _ => url,
+    }
+}
+
+/// What pieces mean, leaving out the Markdown they would be written as: that is
+/// derived, and how well it can be derived differs between editors' spellings.
+pub(super) fn signature_of(pieces: &[Piece]) -> String {
+    let mut out = String::new();
+    for p in pieces {
+        match p {
+            Piece::Text(f, t) => out.push_str(&format!("T({f:?},{t:?})")),
+            Piece::Other { signature, .. } => out.push_str(&format!("O({signature})")),
+        }
+    }
+    out
+}
 pub(super) fn text(out: &mut Vec<Piece>, f: Format, s: &str) {
     if s.is_empty() {
         return;
@@ -523,7 +565,19 @@ pub(super) fn drawing(n: Node<'_, '_>, d: &WordData, project: Option<&Path>) -> 
     let Some(bytes) = d.media.get(target) else {
         return Ok(unsupported(n));
     };
-    let hash = digest(bytes);
+    // A picture with an SVG original is the SVG: editors regenerate the PNG
+    // preview beside it, but keep the vector picture unchanged.
+    let svg = n
+        .descendants()
+        .find(|x| x.tag_name().name() == "svgBlip")
+        .and_then(|x| x.attribute((R, "embed")))
+        .and_then(|id| d.rels.get(id))
+        .and_then(|(t, ext)| (!ext).then(|| d.media.get(t)).flatten());
+    let (hash, bytes, target) = match svg {
+        Some(svg_bytes) => (digest(svg_bytes), svg_bytes, "picture.svg".to_owned()),
+        None => (digest(bytes), bytes, target.clone()),
+    };
+    let target = &target;
     let extension = target
         .rsplit_once('.')
         .map(|(_, e)| e)
@@ -597,9 +651,165 @@ pub(super) fn tex(n: Node<'_, '_>) -> Option<String> {
         _ => None,
     }
 }
+/// OMML as it means, not as it was written: editors split and merge runs, drop
+/// run fonts and spacing characters, and spell out default delimiters.
+/// What a formula shows, in the order it shows it, with the structure that
+/// changes its meaning (scripts, fractions, radicals, delimiters, rows). Editors
+/// rewrite OMML when they save it (LibreOffice turns an equation array into a
+/// matrix, an overbar accent into a bar, a delimiter into bracket characters,
+/// `a/b` into a linear fraction, and drops run styles), so the signature keeps
+/// only what such a rewrite leaves alone.
+fn math_skeleton(n: Node<'_, '_>, out: &mut String) {
+    for c in n.children().filter(|c| c.is_element() && c.tag_name().namespace() == Some(M)) {
+        math_node(c, out);
+    }
+}
+fn math_child(n: Node<'_, '_>, name: &str) -> String {
+    let mut s = String::new();
+    if let Some(c) = n.children().find(|x| m(*x, name)) {
+        math_skeleton(c, &mut s);
+    }
+    s
+}
+fn math_prop(n: Node<'_, '_>, name: &str) -> Option<String> {
+    let pr = n.children().find(|x| m(*x, &format!("{}Pr", n.tag_name().name())))?;
+    let v = pr.children().find(|x| m(*x, name))?;
+    Some(
+        v.attribute((M, "val")).or_else(|| v.attributes().next().map(|a| a.value())).unwrap_or("").to_owned(),
+    )
+}
+fn math_node(c: Node<'_, '_>, out: &mut String) {
+    let name = c.tag_name().name();
+    match name {
+        n if n.ends_with("Pr") => {}
+        "r" => {
+            for t in c.children().filter(|x| m(*x, "t")) {
+                for ch in t.text().unwrap_or("").chars() {
+                    match ch {
+                        // Spacing, alignment marks and LibreOffice's escapes.
+                        c if c.is_whitespace() => {}
+                        '\u{200b}' | '&' | '\\' => {}
+                        // LibreOffice writes U+2223 DIVIDES as an ASCII bar.
+                        '\u{2223}' => out.push('|'),
+                        c => out.push(c),
+                    }
+                }
+            }
+        }
+        "sSub" => out.push_str(&format!("{}_({})", math_child(c, "e"), math_child(c, "sub"))),
+        "sSup" => out.push_str(&format!("{}^({})", math_child(c, "e"), math_child(c, "sup"))),
+        "sSubSup" => out.push_str(&format!(
+            "{}_({})^({})",
+            math_child(c, "e"),
+            math_child(c, "sub"),
+            math_child(c, "sup")
+        )),
+        "sPre" => out.push_str(&format!(
+            "_({})^({}){}",
+            math_child(c, "sub"),
+            math_child(c, "sup"),
+            math_child(c, "e")
+        )),
+        "f" => out.push_str(&format!("{}/{}", math_child(c, "num"), math_child(c, "den"))),
+        "rad" => out.push_str(&format!("√({})({})", math_child(c, "deg"), math_child(c, "e"))),
+        "nary" => out.push_str(&format!(
+            "{}_({})^({}){}",
+            math_prop(c, "chr").unwrap_or_else(|| "∫".into()),
+            math_child(c, "sub"),
+            math_child(c, "sup"),
+            math_child(c, "e")
+        )),
+        // Limits above and below, nested either way round, read as one operator
+        // with both limits, as LibreOffice writes an n-ary operator it lacks.
+        "limLow" | "limUpp" => {
+            let other = if name == "limLow" { "limUpp" } else { "limLow" };
+            let base = c.children().find(|x| m(*x, "e"));
+            let inner = base.and_then(|e| {
+                let kids: Vec<_> = e.children().filter(|x| x.is_element()).collect();
+                (kids.len() == 1 && m(kids[0], other)).then(|| kids[0])
+            });
+            let (body, low, high) = match inner {
+                Some(i) if name == "limLow" => {
+                    (math_child(i, "e"), math_child(c, "lim"), math_child(i, "lim"))
+                }
+                Some(i) => (math_child(i, "e"), math_child(i, "lim"), math_child(c, "lim")),
+                None if name == "limLow" => (math_child(c, "e"), math_child(c, "lim"), String::new()),
+                None => (math_child(c, "e"), String::new(), math_child(c, "lim")),
+            };
+            out.push_str(&format!("{body}_({low})^({high})"));
+        }
+        "acc" => {
+            let chr = math_prop(c, "chr").unwrap_or_else(|| "\u{302}".into());
+            let chr =
+                if matches!(chr.as_str(), "\u{305}" | "\u{af}" | "\u{203e}") { "‾".into() } else { chr };
+            out.push_str(&format!("{chr}({})", math_child(c, "e")));
+        }
+        "bar" => {
+            let top = math_prop(c, "pos").as_deref() == Some("top");
+            out.push_str(&format!("{}({})", if top { "‾" } else { "_" }, math_child(c, "e")));
+        }
+        "d" => {
+            let beg = math_prop(c, "begChr").unwrap_or_else(|| "(".into());
+            let end = math_prop(c, "endChr").unwrap_or_else(|| ")".into());
+            let sep = math_prop(c, "sepChr").unwrap_or_else(|| "|".into());
+            let parts: Vec<String> = c
+                .children()
+                .filter(|x| m(*x, "e"))
+                .map(|e| {
+                    let mut s = String::new();
+                    math_skeleton(e, &mut s);
+                    s
+                })
+                .collect();
+            out.push_str(&beg);
+            out.push_str(&parts.join(&sep));
+            out.push_str(&end);
+        }
+        "eqArr" | "m" => {
+            let rows: Vec<String> = if name == "m" {
+                c.children()
+                    .filter(|x| m(*x, "mr"))
+                    .map(|r| {
+                        let mut s = String::new();
+                        math_skeleton(r, &mut s);
+                        s
+                    })
+                    .collect()
+            } else {
+                c.children()
+                    .filter(|x| m(*x, "e"))
+                    .map(|e| {
+                        let mut s = String::new();
+                        math_skeleton(e, &mut s);
+                        s
+                    })
+                    .collect()
+            };
+            out.push('[');
+            out.push_str(&rows.join("\\"));
+            out.push(']');
+        }
+        // Functions, boxes, groups, phantoms, math paragraphs: their content.
+        _ => math_skeleton(c, out),
+    }
+}
+
+/// Version of the block fingerprints stored in a manifest's `group_hashes`.
+pub(super) const FINGERPRINT: u32 = 2;
+
+pub(super) const EMPTY_MATH: &str = "math:empty";
+
 pub(super) fn math_piece(n: Node<'_, '_>, display: bool) -> Piece {
     let mut raw = String::new();
-    canonical(n, &mut raw);
+    math_skeleton(n, &mut raw);
+    if std::env::var_os("MDPACK_DEBUG_MATH").is_some() {
+        eprintln!("MATH {} {raw}", &digest(raw.as_bytes())[..12]);
+    }
+    // An inline formula with no characters left: LibreOffice empties some
+    // formulas it cannot read (such as an unbalanced `[a,b)`) when it saves.
+    if !display && !n.descendants().any(|x| m(x, "t") && x.text().is_some_and(|t| !t.trim().is_empty())) {
+        return Piece::Other { signature: EMPTY_MATH.into(), markdown: None };
+    }
     let markdown = tex(n).map(|t| if display { format!("$$\n{t}\n$$") } else { format!("${t}$") });
     Piece::Other { signature: format!("math:{}", digest(raw.as_bytes())), markdown }
 }
@@ -653,7 +863,7 @@ pub(super) fn inlines(
                 .and_then(|id| d.rels.get(id))
                 .map(|p| p.0.clone())
                 .or_else(|| val(c, "anchor").map(|a| format!("#{a}")));
-            let sig = format!("link:{target:?}:{:?}", inner);
+            let sig = format!("link:{:?}:{}", target.as_deref().map(same_url), signature_of(&inner));
             let md = pieces_markdown(&inner)
                 .ok()
                 .zip(target)
@@ -661,6 +871,16 @@ pub(super) fn inlines(
             out.push(Piece::Other { signature: sig, markdown: md });
         } else if m(c, "oMath") || m(c, "oMathPara") {
             out.push(math_piece(c, m(c, "oMathPara")));
+        } else if c.tag_name().name() == "AlternateContent" {
+            let pick = if d.fallback.get() { "Fallback" } else { "Choice" };
+            let branch = c
+                .children()
+                .find(|x| x.tag_name().name() == pick)
+                .or_else(|| c.children().find(|x| x.tag_name().name() == "Fallback"));
+            match branch {
+                Some(b) => inlines(b, d, project, out)?,
+                None => out.push(unsupported(c)),
+            }
         } else if w(c, "smartTag") || w(c, "ins") || w(c, "moveTo") || w(c, "customXml") {
             // Tracked insertions are refused before reconciliation unless the
             // caller explicitly accepts them; then they read as ordinary text.
@@ -692,7 +912,7 @@ pub(super) fn paragraph_signature(p: Node<'_, '_>, d: &WordData) -> Result<Strin
     let mut pieces = Vec::new();
     inlines(p, d, None, &mut pieces)?;
     let numbering = numbering(p, d);
-    Ok(format!("p:{}:{numbering:?}:{pieces:?}", style(p)))
+    Ok(format!("p:{}:{numbering:?}:[{}]", style(p), signature_of(&pieces)))
 }
 pub(super) fn numbering(p: Node<'_, '_>, d: &WordData) -> Option<(usize, bool)> {
     let n = child(child(p, "pPr")?, "numPr")?;
@@ -704,6 +924,13 @@ pub(super) fn numbering(p: Node<'_, '_>, d: &WordData) -> Option<(usize, bool)> 
     Some((level, d.numbered.get(num).and_then(|v| v.get(level)).copied().unwrap_or(false)))
 }
 pub(super) fn fingerprint(nodes: &[Node<'_, '_>], d: &WordData) -> Result<String> {
+    let out = fingerprint_text(nodes, d)?;
+    if std::env::var_os("MDPACK_DEBUG_FP").is_some() {
+        eprintln!("FP {} {}", &digest(out.as_bytes())[..12], out.chars().take(3000).collect::<String>());
+    }
+    Ok(digest(out.as_bytes()))
+}
+fn fingerprint_text(nodes: &[Node<'_, '_>], d: &WordData) -> Result<String> {
     let mut out = String::new();
     for n in nodes {
         if w(*n, "p") {
@@ -714,12 +941,8 @@ pub(super) fn fingerprint(nodes: &[Node<'_, '_>], d: &WordData) -> Result<String
                 out.push_str("row{");
                 for cell in row.children().filter(|x| w(*x, "tc")) {
                     out.push_str("cell{");
-                    if let Some(p) = child(cell, "tcPr") {
-                        for q in p.children().filter(|x| w(*x, "gridSpan") || w(*x, "vMerge")) {
-                            canonical(q, &mut out);
-                        }
-                    }
-                    out.push_str(&fingerprint(
+                    out.push_str(&cell_merge(cell));
+                    out.push_str(&fingerprint_text(
                         &cell.children().filter(|x| x.is_element() && !w(*x, "tcPr")).collect::<Vec<_>>(),
                         d,
                     )?);
@@ -735,7 +958,7 @@ pub(super) fn fingerprint(nodes: &[Node<'_, '_>], d: &WordData) -> Result<String
         }
         out.push('\0');
     }
-    Ok(digest(out.as_bytes()))
+    Ok(out)
 }
 
 pub(super) struct Inspection {
