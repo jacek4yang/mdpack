@@ -24,5 +24,6 @@ pub mod pack;
 pub mod picture;
 pub mod portable;
 pub mod text;
+pub mod wordread;
 
 pub use error::{Error, Result};
