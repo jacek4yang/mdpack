@@ -1,0 +1,36 @@
+# Close to the warm Typora theme: Maple fonts and warm accents.
+[font]
+body = "Maple UI CN"
+heading = "Maple UI CN"
+emphasis = "Maple UI CN"
+latin = "Maple UI CN"
+mono = "Maple Mono NF CN"
+
+[size]
+body = 10.5
+title = 20
+h1 = 15
+h2 = 13
+h3 = 12
+h4 = 10.5
+h5 = 10.5
+h6 = 10.5
+quote = 10.5
+table = 10
+
+[paragraph]
+first_line_indent = 0
+space_after = 6
+justify = false
+
+[color]
+text = "2B2621"
+heading = "1C1815"
+muted = "72695E"
+link = "BC6A3A"
+rule = "DDD5CA"
+code_background = "FCFCFA"
+code_keyword = "7B2FF7"
+code_string = "2F8F2F"
+code_number = "C06A2A"
+code_comment = "6F665D"

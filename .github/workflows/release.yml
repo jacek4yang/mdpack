@@ -1,0 +1,85 @@
+name: Build and publish mdpack
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the version in Cargo.toml after all builds pass
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: linux-x86_64
+          - runner: windows-latest
+            arch: windows-x86_64
+          - runner: macos-latest
+            arch: macos-arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        run: rustup toolchain install 1.95.0 --profile minimal
+      - name: Test
+        run: cargo +1.95.0 test --locked
+      - name: Build
+        run: cargo +1.95.0 build --locked --release
+      - name: Package and checksum
+        shell: python
+        run: |
+          import pathlib, shutil, hashlib, zipfile, sys, subprocess
+          arch = "${{ matrix.arch }}"
+          exe = pathlib.Path("target/release/mdpack" + (".exe" if sys.platform == "win32" else ""))
+          subprocess.check_call([str(exe.resolve()), "--version"])
+          out = pathlib.Path("dist")
+          out.mkdir(exist_ok=True)
+          if sys.platform == "win32":
+              bundle = out / f"mdpack-{arch}.zip"
+              with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as z:
+                  z.write(exe, exe.name)
+                  z.write("README.md", "README.md")
+                  z.write("CHANGELOG.md", "CHANGELOG.md")
+          else:
+              import tarfile
+              bundle = out / f"mdpack-{arch}.tar.gz"
+              with tarfile.open(bundle, "w:gz") as z:
+                  z.add(exe, arcname=exe.name)
+                  z.add("README.md", arcname="README.md")
+                  z.add("CHANGELOG.md", arcname="CHANGELOG.md")
+          digest = hashlib.sha256(bundle.read_bytes()).hexdigest()
+          (out / (bundle.name + ".sha256")).write_text(f"{digest}  {bundle.name}\n")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mdpack-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')
+          tag="v$version"
+          gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "mdpack $tag" --notes-file CHANGELOG.md --latest

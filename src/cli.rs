@@ -1,0 +1,268 @@
+//! Command line. `mdpack FILE.md` without a subcommand still means `pack`.
+
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use lexopt::prelude::*;
+
+use crate::config::DEFAULT_TOML;
+use crate::diag::Diagnostics;
+use crate::{Error, Result, docx, pack};
+
+const USAGE: &str = "\
+mdpack: make Markdown portable, or typeset it for Word
+
+USAGE:
+    mdpack pack [OPTIONS] <FILE.md>     zip the document with every local file it uses
+    mdpack docx [OPTIONS] <FILE.md>     write an editable Word document
+    mdpack <FILE.md>                    same as `mdpack pack`
+
+Run `mdpack pack --help` or `mdpack docx --help` for the options.
+";
+
+const PACK_USAGE: &str = "\
+Zip a Markdown document with every local file it uses, links rewritten.
+
+USAGE:
+    mdpack pack [OPTIONS] <FILE.md>
+
+OPTIONS:
+    -o, --output <FILE>   Archive to write (default: <FILE stem>.zip next to the document)
+    -f, --force           Overwrite the archive if it exists
+    -d, --delete          After the archive was compared with the originals, delete the
+                          document and its images. Linked files are never deleted, and
+                          nothing is deleted while a reference is unresolved
+    -n, --dry-run         Show what would be packed (and deleted), write nothing
+        --images-only     Leave links to local files alone, pack images and media only
+        --strict          Fail if anything is missing or ambiguous
+    -v, --verbose         List every packed file
+    -q, --quiet           Print warnings and errors only
+    -h, --help            Show this help
+
+EXIT STATUS: 0 done, 1 failed, 2 wrong usage, 3 archive written but originals kept
+";
+
+const DOCX_USAGE: &str = "\
+Typeset a Markdown document as an editable Word document.
+
+USAGE:
+    mdpack docx [OPTIONS] <FILE.md>
+
+OPTIONS:
+    -o, --output <FILE>   Document to write (default: <FILE stem>.docx next to the source)
+    -f, --force           Overwrite the output if it exists
+    -c, --config <FILE>   Style configuration. Default: mdpack.toml next to the document,
+                          then ~/.config/mdpack/config.toml (%APPDATA%\\mdpack on Windows)
+        --toc             Insert a table of contents
+        --print-config    Print the default configuration with comments and exit
+        --strict          Fail if anything is missing or only approximated
+    -q, --quiet           Print warnings and errors only
+    -h, --help            Show this help
+
+EXIT STATUS: 0 done, 1 failed, 2 wrong usage
+";
+
+#[derive(Debug)]
+enum Command {
+    Print(&'static str),
+    Pack { options: pack::Options, verbose: bool, quiet: bool },
+    Docx { options: docx::Options, quiet: bool },
+}
+
+pub fn main() -> ExitCode {
+    match parse(std::env::args_os().skip(1)).and_then(execute) {
+        Ok(code) => code,
+        Err(Error::Usage(m)) => {
+            eprintln!("error: {m}\nTry `mdpack --help`.");
+            ExitCode::from(2)
+        }
+        Err(Error::Failed(m)) => {
+            eprintln!("error: {m}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
+    let mut args = args.into_iter().peekable();
+    let name = args.peek().and_then(|a| a.to_str()).map(str::to_owned);
+    match name.as_deref() {
+        None => Err(Error::Usage("missing command".into())),
+        Some("docx") => parse_docx(args.skip(1)),
+        Some("pack") => parse_pack(args.skip(1)),
+        Some("help" | "-h" | "--help") => Ok(Command::Print(USAGE)),
+        Some("-V" | "--version") => Ok(Command::Print(concat!("mdpack ", env!("CARGO_PKG_VERSION"), "\n"))),
+        // The previous version had no subcommands.
+        Some(_) => parse_pack(args),
+    }
+}
+
+fn parse_pack(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
+    let mut parser = lexopt::Parser::from_args(args);
+    let mut options = pack::Options::default();
+    let (mut input, mut verbose, mut quiet) = (None, false, false);
+    while let Some(arg) = parser.next()? {
+        match arg {
+            Short('h') | Long("help") => return Ok(Command::Print(PACK_USAGE)),
+            Short('o') | Long("output") => options.output = Some(parser.value()?.into()),
+            Short('d') | Long("delete") => options.delete = true,
+            Short('f') | Long("force") => options.force = true,
+            Short('n') | Long("dry-run") => options.dry_run = true,
+            Long("images-only") => options.images_only = true,
+            Long("strict") => options.strict = true,
+            Short('v') | Long("verbose") => verbose = true,
+            Short('q') | Long("quiet") => quiet = true,
+            Value(v) => set_input(&mut input, v)?,
+            other => return Err(other.unexpected().into()),
+        }
+    }
+    options.input = input.ok_or_else(|| Error::Usage("missing input file".into()))?;
+    Ok(Command::Pack { options, verbose, quiet })
+}
+
+fn parse_docx(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
+    let mut parser = lexopt::Parser::from_args(args);
+    let mut options = docx::Options::default();
+    let (mut input, mut quiet) = (None, false);
+    while let Some(arg) = parser.next()? {
+        match arg {
+            Short('h') | Long("help") => return Ok(Command::Print(DOCX_USAGE)),
+            Long("print-config") => return Ok(Command::Print(DEFAULT_TOML)),
+            Short('o') | Long("output") => options.output = Some(parser.value()?.into()),
+            Short('f') | Long("force") => options.force = true,
+            Short('c') | Long("config") => options.config = Some(parser.value()?.into()),
+            Long("toc") => options.toc = true,
+            Long("strict") => options.strict = true,
+            Short('q') | Long("quiet") => quiet = true,
+            Value(v) => set_input(&mut input, v)?,
+            other => return Err(other.unexpected().into()),
+        }
+    }
+    options.input = input.ok_or_else(|| Error::Usage("missing input file".into()))?;
+    Ok(Command::Docx { options, quiet })
+}
+
+fn set_input(slot: &mut Option<PathBuf>, value: OsString) -> Result<()> {
+    if slot.replace(value.into()).is_some() {
+        return Err(Error::Usage("only one input file is supported".into()));
+    }
+    Ok(())
+}
+
+fn execute(command: Command) -> Result<ExitCode> {
+    let mut diag = Diagnostics::default();
+    match command {
+        Command::Print(text) => {
+            print!("{text}");
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Docx { options, quiet } => {
+            let result = docx::run(&options, &mut diag);
+            diag.print(&options.input.to_string_lossy());
+            let s = result?;
+            if !quiet {
+                if let Some(c) = &s.config {
+                    println!("style from {}", c.display());
+                }
+                println!("wrote {} ({}, {})", s.output.display(), count(s.pictures, "image"), size(s.bytes));
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Pack { options, verbose, quiet } => {
+            let result = pack::run(&options, &mut diag);
+            diag.print(&options.input.to_string_lossy());
+            let s = result?;
+            if !quiet {
+                report_pack(&options, &s, verbose);
+            }
+            if let Some(reason) = &s.kept {
+                eprintln!("originals kept: {reason}");
+                return Ok(ExitCode::from(3));
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+    }
+}
+
+fn report_pack(options: &pack::Options, s: &pack::Summary, verbose: bool) {
+    if verbose || options.dry_run {
+        for (file, name) in &s.files {
+            println!("  {name}  <-  {}", file.display());
+        }
+    }
+    let mut what = count(s.media, "image");
+    if s.linked > 0 {
+        what += &format!(", {}", count(s.linked, "linked file"));
+    }
+    if s.duplicates > 0 {
+        what += &format!(", {} left out", count(s.duplicates, "duplicate"));
+    }
+    if options.dry_run {
+        println!("would write {} ({what} + markdown)", s.output.display());
+    } else {
+        println!("wrote {} ({what} + markdown, {})", s.output.display(), size(s.bytes));
+    }
+    if !s.deleted.is_empty() {
+        let verb = if options.dry_run { "would delete" } else { "deleted" };
+        println!("{verb} {}, freeing {}", count(s.deleted.len(), "original"), size(s.freed));
+    }
+}
+
+fn count(n: usize, noun: &str) -> String {
+    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
+}
+
+fn size(bytes: u64) -> String {
+    if bytes < 1024 * 1024 {
+        format!("{} KiB", bytes.div_ceil(1024))
+    } else {
+        format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(args: &[&str]) -> Result<Command> {
+        parse(args.iter().map(OsString::from))
+    }
+
+    #[test]
+    fn previous_command_line_still_works() {
+        let Command::Pack { options, .. } = p(&["a.md", "-d", "-o", "o.zip", "--force"]).unwrap() else {
+            panic!()
+        };
+        assert_eq!(options.input, PathBuf::from("a.md"));
+        assert_eq!(options.output, Some("o.zip".into()));
+        assert!(options.delete && options.force && !options.dry_run);
+        assert!(matches!(p(&["-d", "a.md"]).unwrap(), Command::Pack { .. }));
+    }
+
+    #[test]
+    fn subcommands_and_combined_flags() {
+        let Command::Pack { options, verbose, .. } = p(&["pack", "-dfv", "--output=x.zip", "a.md"]).unwrap()
+        else {
+            panic!()
+        };
+        assert!(options.delete && options.force && verbose && options.output == Some("x.zip".into()));
+        let Command::Docx { options, .. } = p(&["docx", "a.md", "--toc", "-cs.toml"]).unwrap() else {
+            panic!()
+        };
+        assert!(options.toc && options.config == Some("s.toml".into()));
+        assert!(matches!(p(&["docx", "--print-config"]).unwrap(), Command::Print(_)));
+    }
+
+    #[test]
+    fn usage_errors() {
+        for bad in [&[][..], &["a.md", "b.md"], &["a.md", "--nope"], &["a.md", "-o"], &["docx"], &["pack"]] {
+            assert!(matches!(p(bad), Err(Error::Usage(_))), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn sizes_are_readable() {
+        assert_eq!((size(1), size(2048), size(3 << 20)), ("1 KiB".into(), "2 KiB".into(), "3.0 MiB".into()));
+    }
+}

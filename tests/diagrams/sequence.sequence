@@ -1,0 +1,9 @@
+Title: 登录过程
+participant 浏览器 as B
+participant 服务器 as S
+B->S: 请求页面
+Note right of S: 校验会话
+S-->B: 返回 HTML
+B->>S: 异步请求
+S-->>B: JSON 数据
+Note over B,S: 连接保持

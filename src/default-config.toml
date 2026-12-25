@@ -1,0 +1,103 @@
+# mdpack style configuration. All values shown are the defaults; keep only what
+# you want to change. Looked up as `mdpack.toml` next to the document, then as
+# `~/.config/mdpack/config.toml` (`%APPDATA%\mdpack\config.toml` on Windows).
+
+lang = "auto"                 # auto | zh | en: language of labels such as 图 / Figure
+
+[syntax]                      # Typora's optional extensions
+highlight = true              # ==marked==
+superscript = true            # x^2^
+subscript = true              # H~2~O; false: a single ~ strikes through, as on GitHub
+emoji = true                  # :smile:
+loose_math = true             # $ x $ with inner spaces
+
+[page]
+size = "A4"                   # A3 | A4 | A5 | B5 | Letter
+landscape = false
+margin_top = 25.4             # millimetres
+margin_bottom = 25.4
+margin_left = 24.5            # 38 characters per line at 12 pt
+margin_right = 24.5
+header = ""                   # {title} {author} {date} {page} {pages}
+footer = "{page}"
+
+[font]
+body = "宋体"                 # Chinese body text
+heading = "黑体"              # Chinese headings, bold text, table heads
+emphasis = "楷体"             # Chinese emphasis and quotations
+latin = "Times New Roman"
+mono = "Consolas"
+math = "Cambria Math"         # must be a math font
+
+[size]                        # points, or names such as "小四"
+body = 12
+title = 22
+h1 = 16
+h2 = 14
+h3 = 13
+h4 = 12
+h5 = 12
+h6 = 12
+quote = 12
+code = 9.5
+table = 10.5
+caption = 10.5
+footnote = 9
+
+[paragraph]
+line_spacing = 1.5            # multiple of single spacing
+first_line_indent = 2         # characters
+space_after = 0               # points
+justify = true
+soft_break = "auto"           # auto | space | line: a single line break in the source
+
+[heading]
+title_from_h1 = true          # a leading, unique `# H1` becomes the document title
+numbering = "none"            # none | decimal (1.1) | chinese (一、)
+center_h1 = false             # centre first-level headings
+break_before_h1 = false       # start them on a new page
+
+[toc]
+enabled = false               # `[TOC]` in the document always works
+depth = 3
+
+[table]
+width = "auto"                # auto | full
+align = "left"                # left | center: columns without :---: markers
+top_rule = 1.5                # points
+header_rule = 0.75
+bottom_rule = 1.5
+keep_rows = 4                 # only tables up to this many rows are kept on one page
+
+[code]
+highlight = true              # bold keywords plus the code_* colours below
+keep_lines = 6                # only blocks up to this many lines are kept on one page
+
+[figure]
+max_width = 0.9               # fraction of the text width
+max_height = 0.45             # fraction of the text height
+dpi = 96                      # for images that do not state a resolution
+numbering = true              # 图 1, 图 2 ...
+
+[footnote]
+marks = "decimal"             # decimal | circled (① restarting on every page)
+
+[math]
+tex_delimiters = false        # also read \( \) and \[ \] as math
+numbering = "none"            # none | ams | all: equations numbered without \tag
+physics = false               # macros of the physics package
+
+[diagram]
+enabled = true                # draw mermaid, flow and sequence blocks
+
+[color]
+text = "000000"
+heading = "000000"
+muted = "595959"
+link = "000000"
+rule = "BFBFBF"
+code_background = "F7F7F7"
+code_keyword = "000000"
+code_string = "404040"
+code_number = "000000"
+code_comment = "707070"

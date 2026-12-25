@@ -1,0 +1,16 @@
+sequenceDiagram
+  autonumber
+  actor U as 用户
+  participant C as 客户端
+  participant S as 服务器 Server
+  U->>C: 输入用户名和密码
+  C->>+S: POST /login
+  alt 凭证有效
+    S-->>C: 200 OK, token
+  else 凭证无效
+    S-->>-C: 401 Unauthorized
+  end
+  Note right of S: 令牌有效期为 2 小时
+  loop 每 5 分钟
+    C-)S: 心跳
+  end

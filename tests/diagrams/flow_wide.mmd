@@ -1,0 +1,2 @@
+graph LR
+  A[用户请求] --> B[负载均衡 Load balancer] --> C[API 网关] --> D[鉴权服务] --> E[业务逻辑处理] --> F[缓存 Redis] --> G[数据库 PostgreSQL] --> H[审计日志]

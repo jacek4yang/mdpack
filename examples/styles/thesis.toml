@@ -1,0 +1,21 @@
+# 学位论文：章标题居中并另起一页，标题自动编号，页眉，目录，带圈脚注
+# （正文小四宋体、1.5 倍行距等已是默认值）
+[page]
+margin_left = 30              # 装订侧稍宽
+margin_right = 25
+header = "{title}"
+footer = "— {page} —"
+
+[heading]
+numbering = "decimal"
+center_h1 = true
+break_before_h1 = true
+
+[toc]
+enabled = true
+
+[math]
+numbering = "ams"
+
+[footnote]
+marks = "circled"

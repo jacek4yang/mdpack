@@ -1,0 +1,7 @@
+architecture-beta
+  group api(cloud)[云平台]
+  service db(database)[数据库] in api
+  service disk1(disk)[存储] in api
+  service server(server)[服务器] in api
+  db:L -- R:server
+  disk1:T -- B:server

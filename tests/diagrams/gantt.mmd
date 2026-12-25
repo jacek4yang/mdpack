@@ -1,0 +1,13 @@
+gantt
+  title 论文进度安排
+  dateFormat YYYY-MM-DD
+  axisFormat %m-%d
+  section 调研
+  文献阅读 :done, a1, 2026-01-01, 20d
+  开题报告 :active, a2, after a1, 10d
+  section 实验
+  数据采集 :b1, after a2, 25d
+  模型训练 :crit, b2, after b1, 20d
+  section 写作
+  初稿 :c1, after b1, 30d
+  答辩 :milestone, m1, after c1, 0d

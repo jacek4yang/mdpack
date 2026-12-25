@@ -1,0 +1,13 @@
+flowchart TB
+  A([开始]) --> B[/读取 Markdown 文档/]
+  B --> C{包含图片?}
+  C -->|是| D[解析路径并复制资源]
+  C -->|否| E[直接写入]
+  D --> F[(归档 archive.zip)]
+  E --> F
+  subgraph S [校验阶段]
+    F --> G[[逐字节比较]]
+    G -.-> H((完成))
+  end
+  classDef hot fill:#ffd8d8,stroke:#c00
+  class D hot

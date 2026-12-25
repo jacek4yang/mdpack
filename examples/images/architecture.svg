@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="620" height="150" viewBox="0 0 620 150" font-family="Times New Roman, Liberation Serif, serif" font-size="14" text-anchor="middle">
+  <defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z"/></marker></defs>
+  <g fill="#fff" stroke="#000" stroke-width="1.2">
+    <rect x="10" y="50" width="80" height="50"/><rect x="125" y="50" width="80" height="50" fill="#f0f0f0"/>
+    <rect x="240" y="35" width="80" height="80" fill="#e0e0e0"/><rect x="355" y="35" width="80" height="80" fill="#d0d0d0"/>
+    <rect x="470" y="50" width="60" height="50" fill="#f0f0f0"/></g>
+  <g stroke="#000" stroke-width="1.2" marker-end="url(#a)"><path d="M90 75H123"/><path d="M205 75H238"/><path d="M320 75H353"/><path d="M435 75H468"/><path d="M530 75H563"/></g>
+  <g><text x="50" y="80">Image</text><text x="165" y="80">Conv stem</text><text x="280" y="72">Window</text><text x="280" y="90">attention</text>
+  <text x="395" y="72">Rep-Conv</text><text x="395" y="90">× 4 stages</text><text x="500" y="80">Pool</text><text x="590" y="80">Class</text></g>
+</svg>

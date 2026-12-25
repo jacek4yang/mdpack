@@ -1,0 +1,10 @@
+st=>start: 开始
+e=>end: 结束:>https://typora.io
+op1=>operation: 读取输入数据
+sub1=>subroutine: 调用子程序
+cond=>condition: 是否有效?
+io=>inputoutput: 输出结果
+
+st->op1->cond
+cond(yes)->io->e
+cond(no)->sub1(right)->op1

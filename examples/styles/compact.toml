@@ -1,0 +1,17 @@
+# 期刊、讲义等紧凑版式：五号正文
+[size]
+body = "五号"
+title = "小二"
+h1 = "小三"
+h2 = "四号"
+h3 = "小四"
+h4 = "五号"
+h5 = "五号"
+h6 = "五号"
+quote = "五号"
+code = 9
+table = "小五"
+caption = "小五"
+
+[paragraph]
+line_spacing = 1.35

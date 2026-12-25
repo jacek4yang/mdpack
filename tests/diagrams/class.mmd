@@ -1,0 +1,16 @@
+classDiagram
+  class 动物 {
+    +String 名称
+    +int age
+    +叫声() void
+  }
+  class Dog {
+    -String breed
+    +bark() void
+  }
+  动物 <|-- Dog
+  Dog "1" --> "*" 玩具 : 拥有
+  class 玩具 {
+    <<interface>>
+    +play()
+  }

@@ -1,0 +1,17 @@
+erDiagram
+  学生 ||--o{ 选课 : 登记
+  课程 ||--o{ 选课 : 包含
+  学生 {
+    int id PK
+    string 姓名
+  }
+  课程 {
+    int id PK
+    string 名称
+    float 学分
+  }
+  选课 {
+    int student_id FK
+    int course_id FK
+    date 时间
+  }

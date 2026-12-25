@@ -1,0 +1,7 @@
+C4Context
+  title 系统上下文图
+  Person(user, "用户", "撰写 Markdown 的作者")
+  System(sys, "mdpack", "转换与打包工具")
+  System_Ext(word, "Microsoft Word", "编辑输出文档")
+  Rel(user, sys, "使用", "CLI")
+  Rel(sys, word, "生成 DOCX")
