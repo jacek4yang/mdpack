@@ -19,6 +19,7 @@ pub mod error;
 pub mod fsutil;
 pub mod markdown;
 pub mod math;
+pub mod ooxml;
 pub mod pack;
 pub mod picture;
 pub mod portable;

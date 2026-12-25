@@ -160,8 +160,12 @@ fn unpack_archive(bytes: &[u8], root: &Path) -> Result<PathBuf> {
             continue;
         }
         fs::create_dir_all(dest.parent().ok_or_else(|| err("invalid destination"))?)?;
-        let mut out = fs::OpenOptions::new().create_new(true).write(true).open(&dest)?;
-        std::io::copy(&mut file, &mut out)?;
+        // Declared sizes can lie: bound the actual stream as well.
+        let declared = file.size();
+        let written = crate::ooxml::copy_new_file(&mut file, &dest, LIMIT - (total - declared))?;
+        if written != declared {
+            return Err(err("source archive entry size mismatch"));
+        }
     }
     let p = root.join(top.ok_or_else(|| err("empty source archive"))?);
     if !p.is_dir() {
