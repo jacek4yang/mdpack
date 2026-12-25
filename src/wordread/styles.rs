@@ -70,6 +70,15 @@ impl RunProps {
             "superscript" => Vert::Super,
             "subscript" => Vert::Sub,
             _ => Vert::Baseline,
+        })
+        // LibreOffice writes raised or lowered text as a position shift.
+        .or_else(|| {
+            let pos: i32 = wval(rpr, "position")?.parse().ok()?;
+            Some(match pos {
+                p if p > 0 => Vert::Super,
+                p if p < 0 => Vert::Sub,
+                _ => Vert::Baseline,
+            })
         });
         let highlight = wval(rpr, "highlight").map(|v| v != "none").or_else(|| {
             let shd = wchild(rpr, "shd")?;
@@ -222,7 +231,7 @@ fn name_role(id: &str, name: &str) -> Option<Role> {
         "plaintext", "macrotext", "纯文本",
     ]) {
         Role::Code
-    } else if any(&["quote", "intensequote", "blocktext", "引用", "明显引用", "zitat", "quotations", "blockquote"]) {
+    } else if any(&["quote", "intensequote", "blocktext", "引用", "明显引用", "zitat", "quotations", "blockquote", "blockquotation", "citation"]) {
         Role::Quote
     } else if any(&[
         "caption", "题注", "題注", "imagecaption", "tablecaption", "figurecaption", "beschriftung", "légende",

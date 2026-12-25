@@ -686,7 +686,72 @@ fn dump() {
     }
 }
 
-#[allow(dead_code)]
-fn unused() -> PathBuf {
-    fixture("")
+/// `libreoffice-html.docx`: `soffice --headless --convert-to docx` of
+/// `libreoffice-html.html` (LibreOffice 24.2).
+#[test]
+fn libreoffice_from_html() {
+    let (md, issues) = md_of_file(&fixture("libreoffice-html.docx"));
+    let expect = [
+        "# 第一章 引言\n\n这是**加粗**、*斜体*、<u>下划线</u>、~~删除线~~与<sup>上标</sup>的中文段落，包含 English words 与[链接](https://example.com/doc)。",
+        "1. 第一项\n2. 第二项\n   - 嵌套圆点\n   - 另一个\n3. 第三项\n\n- 无序一\n- 无序二",
+        "| 名称 | 数值 |\n|---|--:|\n| 甲 | 10 |\n| 乙 | 20 |",
+        "<th rowspan=\"2\" style=\"text-align: center\">方法</th><th colspan=\"2\" style=\"text-align: center\">结果</th>",
+        "> 引用的一段话。",
+        "```\nfn main() {\n    println!(\"hello\");\n}\n```",
+        "![红色方块](assets/image1.png)",
+        "\n\n---\n\n### 1.3.1 小节",
+        "脚注示例[^1]结束。\n\n[^1]: 这是脚注内容。\n",
+    ];
+    for e in expect {
+        assert!(md.contains(e), "missing {e:?} in\n{md}");
+    }
+    assert!(issues.iter().all(|i| i.severity < Severity::Approximate), "{issues:?}");
+}
+
+/// `libreoffice-math.docx`: `soffice --headless --convert-to docx` of
+/// `libreoffice-math.fodt`, whose formulas LibreOffice exports as OMML.
+#[test]
+fn libreoffice_formulas_and_numbering() {
+    let (md, _) = md_of_file(&fixture("libreoffice-math.docx"));
+    let expect = [
+        "# 公式\n\n行内公式 $x^{2}+\\frac{a}{b}$ 在句中，",
+        "`inline_code`",
+        "$$\n\\sum_{i=1}^{n} \\sqrt{i}\n$$",
+        "## 编号列表\n\n3. 第三条\n4. 第四条",
+        "<div style=\"page-break-after: always\"></div>\n\n分页后的段落。",
+        "<tr><td colspan=\"2\">跨两列</td></tr>",
+    ];
+    for e in expect {
+        assert!(md.contains(e), "missing {e:?} in\n{md}");
+    }
+}
+
+/// `libreoffice-resaved-academic.docx`: mdpack's `examples/academic-zh.md`
+/// opened and saved again as DOCX by LibreOffice, which renumbers every list
+/// and rewrites styles and pictures.
+#[test]
+fn libreoffice_resaved_mdpack_document() {
+    let dir = tmp("resaved");
+    let mut pkg = Package::open(std::fs::File::open(fixture("libreoffice-resaved-academic.docx")).unwrap()).unwrap();
+    let report = wordread::import(&mut pkg, &dir, "academic", &ImportOptions::default()).unwrap();
+    let md = std::fs::read_to_string(&report.markdown).unwrap();
+    let expect = [
+        "---\ntitle: 面向端侧部署的轻量级视觉 Transformer 研究\n",
+        "author: [张三, 李四, Jane Doe]\n",
+        "1. 提出局部窗口与全局摘要相结合的注意力形式（见[第 2 节](#方法)），复杂度降为线性；\n2. 设计通道重参数化模块",
+        "   1. 训练阶段使用 $3\\times3$、$1\\times1$ 与恒等三条分支；\n   2. 推理阶段合并为单个卷积，不改变输出；\n      - 合并过程无需重新训练；",
+        "3. 在三个公开数据集上验证了方法的有效性。",
+        "\\tag{1}\n$$",
+        "![网络整体结构](assets/",
+        "```\nclass WindowAttention(nn.Module):\n",
+        "|---|--:|--:|--:|--:|",
+        "[^3]: 测试时关闭动态调频",
+    ];
+    for e in expect {
+        assert!(md.contains(e), "missing {e:?} in\n{md}");
+    }
+    assert_eq!(report.assets, 1);
+    assert!(report.counts.footnotes == 3 && report.counts.tables >= 2 && report.counts.equations >= 2, "{:?}", report.counts);
+    let picture = md.split("](assets/").nth(1).unwrap().split(')').next().unwrap();
+    assert!(dir.join("assets").join(picture).is_file());
 }

@@ -288,6 +288,8 @@ pub struct Converter<'d> {
     fields: Vec<Field>,
     toc_done: bool,
     counters: HashMap<(String, u8), u32>,
+    /// List instances whose start override has already restarted a level.
+    restarted: std::collections::HashSet<(String, u8)>,
     heading_offset: u8,
     accept: bool,
     tracked_reported: bool,
@@ -316,6 +318,7 @@ impl<'d> Converter<'d> {
             fields: Vec::new(),
             toc_done: false,
             counters: HashMap::new(),
+            restarted: std::collections::HashSet::new(),
             heading_offset: 0,
             accept: true,
             tracked_reported: false,
@@ -992,11 +995,13 @@ impl<'d> Converter<'d> {
         self.counts.lists += usize::from(out.list.is_empty());
         let (depth, num, ordered, number) = match &para.num {
             Some((id, ilvl, level)) => {
-                let key_base = if self.doc.numbering.has_start_override(id, *ilvl) {
-                    id.clone()
-                } else {
-                    self.doc.numbering.abstract_of(id).unwrap_or(id).to_owned()
-                };
+                // List instances of one abstract list share its counters, as in
+                // Word; an instance with a start override restarts the level
+                // the first time it is used.
+                let key_base = self.doc.numbering.abstract_of(id).unwrap_or(id).to_owned();
+                if self.doc.numbering.has_start_override(id, *ilvl) && self.restarted.insert((id.clone(), *ilvl)) {
+                    self.counters.remove(&(key_base.clone(), *ilvl));
+                }
                 for deeper in ilvl + 1..10 {
                     self.counters.remove(&(key_base.clone(), deeper));
                 }

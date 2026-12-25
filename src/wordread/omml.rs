@@ -296,6 +296,25 @@ fn symbol(c: char) -> Option<String> {
     })
 }
 
+/// Characters inside `\text{…}`, where only text-mode commands work.
+fn escape_text_mode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\textbackslash{}"),
+            '^' => out.push_str("\\textasciicircum{}"),
+            '~' => out.push_str("\\textasciitilde{}"),
+            '{' | '}' | '#' | '$' | '%' | '&' | '_' => {
+                out.push('\\');
+                out.push(c);
+            }
+            '\u{200B}' => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 fn escape_text(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
@@ -564,7 +583,7 @@ impl Writer {
             _ => {
                 // Unknown: keep whatever text it has.
                 let text: String = c.descendants().filter(|d| d.is_text()).filter_map(|d| d.text()).collect();
-                if text.trim().is_empty() { String::new() } else { format!("\\text{{{}}}", escape_text(&text)) }
+                if text.trim().is_empty() { String::new() } else { format!("\\text{{{}}}", escape_text_mode(&text)) }
             }
         }
     }
@@ -618,7 +637,7 @@ impl Writer {
             }
             return format!("\\mathrm{{{clean}}}");
         }
-        format!("\\text{{{}}}", escape_text(&clean))
+        format!("\\text{{{}}}", escape_text_mode(&clean))
     }
 
     fn math_text(&mut self, text: &str, font: Font) -> String {
