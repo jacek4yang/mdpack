@@ -120,15 +120,28 @@ fn insert_delete_and_reorder() {
 }
 
 #[test]
-fn modified_unsupported_content_fails_atomically() {
+fn footnoted_edit_and_refused_diagram_edit() {
     let t = tempfile::tempdir().unwrap();
     let p = t.path();
     snapshot(p, "# Title\n\nNote[^a].\n\n[^a]: Old.\n");
     edit(&p.join("note.docx"), &p.join("changed.docx"), |s| s.replace("Note", "Changed"));
-    let out = cli(p, &["unpack", "changed.docx", "-o", "edited"]);
-    assert!(!out.status.success(), "should refuse unsupported edited footnote paragraph");
-    assert!(!p.join("edited").exists());
+    ok(cli(p, &["unpack", "changed.docx", "-o", "edited"]));
+    assert_eq!(
+        fs::read_to_string(p.join("edited/note.md")).unwrap(),
+        "# Title\n\nChanged[^a].\n\n[^a]: Old.\n"
+    );
     ok(cli(p, &["unpack", "changed.docx", "--original", "-o", "original"]));
+    // A rendered diagram cannot be turned back into its source: refused, nothing written.
+    let p = &p.join("diagram");
+    fs::create_dir(p).unwrap();
+    snapshot(p, "# Title\n\n```mermaid\ngraph TD\n  A-->B\n```\n\nText.\n");
+    edit(&p.join("note.docx"), &p.join("diagram.docx"), |s| {
+        let at = s.find("<w:drawing>").unwrap();
+        format!("{}<w:t>x</w:t></w:r><w:r>{}", &s[..at], &s[at..])
+    });
+    let out = cli(p, &["unpack", "diagram.docx", "-o", "refused"]);
+    assert!(!out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+    assert!(!p.join("refused").exists());
 }
 
 #[test]

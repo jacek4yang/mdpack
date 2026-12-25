@@ -55,7 +55,8 @@ impl<R: Read + Seek> Package<R> {
     }
 
     pub fn with_limits(reader: R, limits: Limits) -> Result<Self> {
-        let mut zip = ZipArchive::new(reader).map_err(|e| err(format!("not a valid ZIP/DOCX package: {e}")))?;
+        let mut zip =
+            ZipArchive::new(reader).map_err(|e| err(format!("not a valid ZIP/DOCX package: {e}")))?;
         if zip.len() > limits.entries {
             return Err(err(format!("package has {} entries (limit {})", zip.len(), limits.entries)));
         }
@@ -73,7 +74,10 @@ impl<R: Read + Seek> Package<R> {
             }
             let size = entry.size();
             if size > limits.entry {
-                return Err(err(format!("package entry {name} declares {size} bytes (limit {})", limits.entry)));
+                return Err(err(format!(
+                    "package entry {name} declares {size} bytes (limit {})",
+                    limits.entry
+                )));
             }
             total = total.checked_add(size).ok_or_else(|| err("package size overflow"))?;
             if total > limits.total {
@@ -158,7 +162,8 @@ pub fn parse_relationships(part: &str, raw: &str) -> Result<Vec<Relationship>> {
     let doc = roxmltree::Document::parse(raw).map_err(|e| err(format!("relationships of {part}: {e}")))?;
     let mut out = Vec::new();
     for n in doc.root_element().children().filter(|n| n.is_element()) {
-        let (Some(id), Some(target), Some(kind)) = (n.attribute("Id"), n.attribute("Target"), n.attribute("Type"))
+        let (Some(id), Some(target), Some(kind)) =
+            (n.attribute("Id"), n.attribute("Target"), n.attribute("Type"))
         else {
             continue;
         };
@@ -222,7 +227,8 @@ pub fn safe_path(name: &str) -> Result<PathBuf> {
     }
     let mut result = PathBuf::new();
     for c in name.trim_end_matches('/').split('/') {
-        if c.is_empty() || c == "." || c == ".." || c.ends_with(['.', ' ']) || c.chars().any(char::is_control) {
+        if c.is_empty() || c == "." || c == ".." || c.ends_with(['.', ' ']) || c.chars().any(char::is_control)
+        {
             return Err(err(format!("unsafe archive path: {name}")));
         }
         if c.contains(['<', '>', '"', '|', '?', '*']) {
@@ -266,7 +272,10 @@ mod tests {
     #[test]
     fn targets_stay_inside_the_package() {
         assert_eq!(resolve_part("word/document.xml", "media/a.png").unwrap(), "word/media/a.png");
-        assert_eq!(resolve_part("word/document.xml", "../customXml/item1.xml").unwrap(), "customXml/item1.xml");
+        assert_eq!(
+            resolve_part("word/document.xml", "../customXml/item1.xml").unwrap(),
+            "customXml/item1.xml"
+        );
         assert_eq!(resolve_part("word/document.xml", "/word/x.xml").unwrap(), "word/x.xml");
         assert!(resolve_part("word/document.xml", "../../x").is_err());
         assert!(resolve_part("word/document.xml", "C:/x").is_err());

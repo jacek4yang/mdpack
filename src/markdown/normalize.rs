@@ -349,69 +349,70 @@ fn extensions(
             }
             continue;
         }
-        if cfg.highlight && text.starts_with("==") {
-            if let Some((i, inner)) = find_delimiter(&text[2..], "==") {
-                if !inner.trim().is_empty()
-                    && !inner.starts_with(char::is_whitespace)
-                    && !inner.ends_with(char::is_whitespace)
-                {
-                    edits.push(Edit { range: pos..pos + 2, text: Cow::Borrowed("<mark>") });
-                    let close = pos + 2 + i;
-                    edits.push(Edit { range: close..close + 2, text: Cow::Borrowed("</mark>") });
-                    pos = close + 2;
-                    continue;
-                }
-            }
+        if cfg.highlight
+            && text.starts_with("==")
+            && let Some((i, inner)) = find_delimiter(&text[2..], "==")
+            && !inner.trim().is_empty()
+            && !inner.starts_with(char::is_whitespace)
+            && !inner.ends_with(char::is_whitespace)
+        {
+            edits.push(Edit { range: pos..pos + 2, text: Cow::Borrowed("<mark>") });
+            let close = pos + 2 + i;
+            edits.push(Edit { range: close..close + 2, text: Cow::Borrowed("</mark>") });
+            pos = close + 2;
+            continue;
         }
         if (c == '^' && cfg.superscript) || (c == '~' && cfg.subscript) {
             let delimiter = if c == '^' { "^" } else { "~" };
             let prev = source[..pos].chars().next_back();
-            if !text[1..].starts_with(c) && prev != Some(c) && prev != Some('[') {
-                if let Some((i, inner)) = find_delimiter(&text[1..], delimiter) {
-                    let close = pos + i + 1;
-                    if !inner.is_empty()
-                        && !inner.contains(['[', ']', '<', '>'])
-                        && !inner.chars().any(char::is_whitespace)
-                        && source[close + 1..].chars().next() != Some(c)
-                    {
-                        let (open, end) = if c == '^' { ("<sup>", "</sup>") } else { ("<sub>", "</sub>") };
-                        edits.push(Edit { range: pos..pos + 1, text: Cow::Borrowed(open) });
-                        edits.push(Edit { range: close..close + 1, text: Cow::Borrowed(end) });
-                        pos = close + 1;
-                        continue;
-                    }
-                }
-            }
-        }
-        if cfg.emoji && c == ':' {
-            if let Some(i) = text[1..].find(':').filter(|i| *i <= 64) {
-                let name = &text[1..1 + i];
-                if name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'+') {
-                    if let Some(emoji) = emojis::get_by_shortcode(name) {
-                        edits.push(Edit {
-                            range: pos..pos + i + 2,
-                            text: Cow::Owned(emoji.as_str().to_owned()),
-                        });
-                        pos += i + 2;
-                        continue;
-                    }
-                }
-            }
-        }
-        if cfg.loose_math && c == '$' && !text.starts_with("$$") {
-            if let Some((i, inner)) = find_delimiter(&text[1..], "$") {
-                let trimmed = inner.trim();
-                // Whitespace at either edge is the explicit Typora extension.
-                // Currency-only strings are still left alone.
-                if !trimmed.is_empty()
-                    && trimmed != inner
-                    && trimmed.chars().any(|x| x.is_alphabetic() || "\\=+-*/^_{}".contains(x))
+            if !text[1..].starts_with(c)
+                && prev != Some(c)
+                && prev != Some('[')
+                && let Some((i, inner)) = find_delimiter(&text[1..], delimiter)
+            {
+                let close = pos + i + 1;
+                if !inner.is_empty()
+                    && !inner.contains(['[', ']', '<', '>'])
+                    && !inner.chars().any(char::is_whitespace)
+                    && !source[close + 1..].starts_with(c)
                 {
-                    let close = pos + i + 1;
-                    edits.push(Edit { range: pos..close + 1, text: Cow::Owned(format!("${trimmed}$")) });
+                    let (open, end) = if c == '^' { ("<sup>", "</sup>") } else { ("<sub>", "</sub>") };
+                    edits.push(Edit { range: pos..pos + 1, text: Cow::Borrowed(open) });
+                    edits.push(Edit { range: close..close + 1, text: Cow::Borrowed(end) });
                     pos = close + 1;
                     continue;
                 }
+            }
+        }
+        if cfg.emoji
+            && c == ':'
+            && let Some(i) = text[1..].find(':').filter(|i| *i <= 64)
+        {
+            let name = &text[1..1 + i];
+            if name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'+')
+                && let Some(emoji) = emojis::get_by_shortcode(name)
+            {
+                edits.push(Edit { range: pos..pos + i + 2, text: Cow::Owned(emoji.as_str().to_owned()) });
+                pos += i + 2;
+                continue;
+            }
+        }
+        if cfg.loose_math
+            && c == '$'
+            && !text.starts_with("$$")
+            && let Some((i, inner)) = find_delimiter(&text[1..], "$")
+        {
+            let trimmed = inner.trim();
+            // Whitespace at either edge is the explicit Typora extension.
+            // Currency-only strings are still left alone.
+            if !trimmed.is_empty()
+                && trimmed != inner
+                && trimmed.chars().any(|x| x.is_alphabetic() || "\\=+-*/^_{}".contains(x))
+            {
+                let close = pos + i + 1;
+                edits.push(Edit { range: pos..close + 1, text: Cow::Owned(format!("${trimmed}$")) });
+                pos = close + 1;
+                continue;
             }
         }
         pos += c.len_utf8();

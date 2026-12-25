@@ -1,6 +1,9 @@
 //! Reversible Word documents: a regular OOXML package with an explicitly
 //! related custom XML source part. No macros, plugins or executable payloads.
+mod reconcile;
 mod word;
+
+pub use reconcile::{Finding, Level};
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
@@ -53,6 +56,9 @@ pub struct UnpackOptions {
     pub output: Option<PathBuf>,
     /// Recover the original packed project, ignoring later Word edits.
     pub original: bool,
+    /// Write what can be recovered even where an edit cannot be carried into
+    /// Markdown exactly, with a report (`mdpack-recovery.txt`).
+    pub best_effort: bool,
 }
 
 #[derive(Debug)]
@@ -60,8 +66,25 @@ pub struct UnpackSummary {
     pub output: PathBuf,
     pub markdown: PathBuf,
     pub edited: bool,
+    /// Source blocks kept byte for byte.
     pub reused: usize,
+    /// Source blocks edited in place, keeping their Markdown syntax.
+    pub patched: usize,
+    /// Source blocks written again from the Word content.
     pub rewritten: usize,
+    /// New blocks written from Word.
+    pub inserted: usize,
+    /// Source blocks deleted in Word.
+    pub deleted: usize,
+    /// Edited or added footnotes.
+    pub notes: usize,
+    /// Blocks of the edited document the recovered Markdown typesets back to, of all.
+    pub verified: Option<(usize, usize)>,
+    pub findings: Vec<Finding>,
+    /// Bookmark matching only: the snapshot was written by another mdpack version.
+    pub legacy: bool,
+    /// The report written next to the Markdown, if any.
+    pub report: Option<PathBuf>,
 }
 
 fn err(message: impl Into<String>) -> Error {
@@ -228,6 +251,7 @@ pub fn create(options: &docx::Options, diag: &mut Diagnostics) -> Result<docx::S
     let source_no_bom = strip_bom(&source);
     let bom = source.len() - source_no_bom.len();
     let mut groups = Vec::new();
+    let mut notes = Vec::new();
     let (doc, pictures) = docx::convert_mapped(
         source_no_bom,
         &project,
@@ -236,6 +260,7 @@ pub fn create(options: &docx::Options, diag: &mut Diagnostics) -> Result<docx::S
         Cursor::new(Vec::new()),
         diag,
         &mut groups,
+        &mut notes,
     )?;
     for group in &mut groups {
         group.start += bom;
@@ -407,16 +432,62 @@ pub fn unpack(options: &UnpackOptions) -> Result<UnpackSummary> {
         Ok(current) => {
             current.body_hash != manifest.body_hash || current.auxiliary_hash != manifest.auxiliary_hash
         }
-        Err(_) if options.original => true,
-        Err(e) => return Err(e),
+        // Bookmarks an editor left unbalanced: certainly edited.
+        Err(_) => true,
     };
-    let mut rewritten = 0;
-    let mut reused = manifest.groups.len();
+    let mut summary = UnpackSummary {
+        output: PathBuf::new(),
+        markdown: PathBuf::new(),
+        edited,
+        reused: manifest.groups.iter().filter(|g| g.visible).count(),
+        patched: 0,
+        rewritten: 0,
+        inserted: 0,
+        deleted: 0,
+        notes: 0,
+        verified: None,
+        findings: Vec::new(),
+        legacy: false,
+        report: None,
+    };
     if edited && !options.original {
-        let changes = word::reconcile(&mut zip, &manifest, &source, &project)?;
-        rewritten = changes.rewritten;
-        reused = changes.reused;
-        fs::write(&md_path, changes.markdown)?;
+        let settings = reconcile::Settings { best_effort: options.best_effort };
+        match reconcile::reconcile(&mut zip, &input, &manifest, &source, &project, &settings)? {
+            Some(r) => {
+                summary.reused = r.reused;
+                summary.patched = r.patched;
+                summary.rewritten = r.rewritten;
+                summary.inserted = r.inserted;
+                summary.deleted = r.deleted;
+                summary.notes = r.notes;
+                summary.verified = Some(r.verified);
+                summary.findings = r.findings;
+                fs::write(&md_path, r.markdown)?;
+            }
+            None => {
+                let changes = word::reconcile(&mut zip, &manifest, &source, &project)?;
+                summary.rewritten = changes.rewritten;
+                summary.reused = changes.reused;
+                summary.legacy = true;
+                fs::write(&md_path, changes.markdown)?;
+            }
+        }
+        if summary.findings.iter().any(|f| f.level > Level::Info)
+            || options.best_effort && !summary.findings.is_empty()
+        {
+            let mut report = String::from("mdpack recovery report\n\n");
+            report.push_str(&format!("source: {}\n", input.display()));
+            if let Some((same, all)) = summary.verified {
+                report.push_str(&format!("{same} of {all} Word blocks typeset back identically\n"));
+            }
+            report.push('\n');
+            for f in &summary.findings {
+                report.push_str(&format!("{:?}: {}\n", f.level, f.message));
+            }
+            let path = project.join("mdpack-recovery.txt");
+            fs::write(&path, report)?;
+            summary.report = Some(path);
+        }
     }
     fs::write(project.join("mdpack.toml"), &manifest.config)?;
     if manifest.toc {
@@ -427,7 +498,10 @@ pub fn unpack(options: &UnpackOptions) -> Result<UnpackSummary> {
         return Err(Error::at(&output, "output directory appeared during extraction"));
     }
     fs::rename(&project, &output).map_err(|e| Error::at(&output, e))?;
-    Ok(UnpackSummary { markdown: output.join(safe), output, edited, reused, rewritten })
+    summary.report = summary.report.map(|p| output.join(p.file_name().unwrap()));
+    summary.markdown = output.join(safe);
+    summary.output = output;
+    Ok(summary)
 }
 
 fn remove_ranges(xml: &str, mut ranges: Vec<std::ops::Range<usize>>) -> String {
@@ -464,11 +538,11 @@ pub fn strip(input: &Path, output: &Path, force: bool) -> Result<()> {
         let xml = read_text(&mut zip, &rel_name, 8 * 1024 * 1024)?;
         let d = roxmltree::Document::parse(&xml).map_err(|e| err(e.to_string()))?;
         for n in d.root_element().children().filter(|n| n.is_element()) {
-            if n.attribute("Type").is_some_and(|t| t.ends_with("/customXmlProps")) {
-                if let Some(target) = n.attribute("Target") {
-                    let p = word::resolve_part(&part, target)?;
-                    removed.insert(p);
-                }
+            if n.attribute("Type").is_some_and(|t| t.ends_with("/customXmlProps"))
+                && let Some(target) = n.attribute("Target")
+            {
+                let p = word::resolve_part(&part, target)?;
+                removed.insert(p);
             }
         }
     }

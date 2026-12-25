@@ -119,6 +119,7 @@ pub(crate) struct SourceGroup {
     pub language: String,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn convert_mapped<W: Write + std::io::Seek>(
     source: &str,
     base_dir: &Path,
@@ -127,8 +128,9 @@ pub(crate) fn convert_mapped<W: Write + std::io::Seek>(
     w: W,
     diag: &mut Diagnostics,
     groups: &mut Vec<SourceGroup>,
+    notes: &mut Vec<String>,
 ) -> Result<(W, usize)> {
-    convert_inner(source, base_dir, cfg, modified, w, diag, Some(groups))
+    convert_inner(source, base_dir, cfg, modified, w, diag, Some((groups, notes)))
 }
 
 fn convert_inner<W: Write + std::io::Seek>(
@@ -138,8 +140,12 @@ fn convert_inner<W: Write + std::io::Seek>(
     modified: Option<SystemTime>,
     w: W,
     diag: &mut Diagnostics,
-    mut groups: Option<&mut Vec<SourceGroup>>,
+    mapping: Option<(&mut Vec<SourceGroup>, &mut Vec<String>)>,
 ) -> Result<(W, usize)> {
+    let (groups, notes) = match mapping {
+        Some((g, n)) => (Some(g), Some(n)),
+        None => (None, None),
+    };
     let normalized = normalize::normalize(source, &cfg);
     let outline = outline::outline(&normalized.text, &cfg);
     cfg.zh = match cfg.lang {
@@ -167,7 +173,7 @@ fn convert_inner<W: Write + std::io::Seek>(
     let mut out = String::with_capacity(CHUNK * 2);
     body.begin(&mut out)?;
     let mut blocks = parse::blocks(&normalized.text, &cfg);
-    if let Some(groups) = groups.as_deref_mut() {
+    if let Some(groups) = groups {
         package.write_body(&out)?;
         out.clear();
         let mut index = None;
@@ -230,6 +236,9 @@ fn convert_inner<W: Write + std::io::Seek>(
     }
     let parts = body.finish(&mut out)?;
     package.write_body(&out)?;
+    if let Some(notes) = notes {
+        notes.clone_from(&parts.note_labels);
+    }
 
     let pictures = parts.media.pictures.len();
     let w = package.finish(package::Parts {

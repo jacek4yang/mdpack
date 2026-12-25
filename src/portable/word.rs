@@ -46,40 +46,47 @@ pub(super) fn resolve_part(base: &str, target: &str) -> Result<String> {
     }
     Ok(out.join("/"))
 }
-fn xml(s: &str) -> Result<Document<'_>> {
+pub(super) fn xml(s: &str) -> Result<Document<'_>> {
     Document::parse(s).map_err(|e| err(format!("Word XML: {e}")))
 }
-fn w(n: Node<'_, '_>, name: &str) -> bool {
+pub(super) fn w(n: Node<'_, '_>, name: &str) -> bool {
     n.has_tag_name((W, name))
 }
-fn m(n: Node<'_, '_>, name: &str) -> bool {
+pub(super) fn m(n: Node<'_, '_>, name: &str) -> bool {
     n.has_tag_name((M, name))
 }
-fn child<'a, 'i>(n: Node<'a, 'i>, name: &str) -> Option<Node<'a, 'i>> {
+pub(super) fn child<'a, 'i>(n: Node<'a, 'i>, name: &str) -> Option<Node<'a, 'i>> {
     n.children().find(|x| w(*x, name))
 }
-fn val<'a, 'i>(n: Node<'a, 'i>, name: &str) -> Option<&'a str> {
+pub(super) fn val<'a, 'i>(n: Node<'a, 'i>, name: &str) -> Option<&'a str> {
     n.attribute((W, name))
 }
-fn property<'a, 'i>(n: Node<'a, 'i>, name: &str) -> Option<&'a str> {
+pub(super) fn property<'a, 'i>(n: Node<'a, 'i>, name: &str) -> Option<&'a str> {
     child(n, name).and_then(|x| val(x, "val"))
 }
-fn style<'a, 'i>(p: Node<'a, 'i>) -> &'a str {
+pub(super) fn style<'a, 'i>(p: Node<'a, 'i>) -> &'a str {
     child(p, "pPr").and_then(|x| property(x, "pStyle")).unwrap_or("")
 }
 
 #[derive(Debug)]
-struct WordData {
-    document: String,
+pub(super) struct WordData {
+    pub(super) document: String,
     // relationship id -> external URI or resolved package part
-    rels: HashMap<String, (String, bool)>,
+    pub(super) rels: HashMap<String, (String, bool)>,
     // Internal media are kept by content, not by Word's mutable rId or filename.
-    media: HashMap<String, Vec<u8>>,
-    numbered: HashMap<String, Vec<bool>>,
-    auxiliary_hash: String,
+    pub(super) media: HashMap<String, Vec<u8>>,
+    pub(super) numbered: HashMap<String, Vec<bool>>,
+    pub(super) auxiliary_hash: String,
+    /// Word footnote id -> Markdown label. Empty unless reconciliation knows the
+    /// labels; then footnote references read as `[^label]` and fingerprint by label,
+    /// which survives editors that renumber notes.
+    pub(super) note_labels: HashMap<String, String>,
+    /// Content digest -> existing project-relative path, so that a rewritten block
+    /// keeps referring to the project's own picture rather than a copy.
+    pub(super) assets: HashMap<String, String>,
 }
 impl WordData {
-    fn load<Rd: Read + Seek>(z: &mut ZipArchive<Rd>) -> Result<Self> {
+    pub(super) fn load<Rd: Read + Seek>(z: &mut ZipArchive<Rd>) -> Result<Self> {
         let document = read_text(z, MAIN, LIMIT)?;
         let rel = read_text(z, "word/_rels/document.xml.rels", 16 * 1024 * 1024)?;
         let d = xml(&rel)?;
@@ -169,20 +176,28 @@ impl WordData {
                 }
             }
             for n in d.root_element().children().filter(|n| w(*n, "num")) {
-                if let (Some(id), Some(a)) = (val(n, "numId"), property(n, "abstractNumId")) {
-                    if let Some(levels) = abstract_levels.get(a) {
-                        numbered.insert(id.to_owned(), levels.clone());
-                    }
+                if let (Some(id), Some(a)) = (val(n, "numId"), property(n, "abstractNumId"))
+                    && let Some(levels) = abstract_levels.get(a)
+                {
+                    numbered.insert(id.to_owned(), levels.clone());
                 }
             }
         }
-        Ok(Self { document, rels, media, numbered, auxiliary_hash: digest(aux.join("\n").as_bytes()) })
+        Ok(Self {
+            document,
+            rels,
+            media,
+            numbered,
+            auxiliary_hash: digest(aux.join("\n").as_bytes()),
+            note_labels: HashMap::new(),
+            assets: HashMap::new(),
+        })
     }
 }
 
 // Word may omit empty header/footer parts and rewrite page-number cached
 // results. Only compare material auxiliary text, fields and actual media.
-fn auxiliary_semantics(root: Node<'_, '_>) -> String {
+pub(super) fn auxiliary_semantics(root: Node<'_, '_>) -> String {
     let mut out = String::new();
     fn walk(n: Node<'_, '_>, out: &mut String, in_result: &mut bool) {
         if !n.is_element() || is_ignored(n) {
@@ -245,13 +260,13 @@ fn auxiliary_semantics(root: Node<'_, '_>) -> String {
     out
 }
 
-fn is_marker(n: Node<'_, '_>) -> Option<usize> {
+pub(super) fn is_marker(n: Node<'_, '_>) -> Option<usize> {
     if !w(n, "bookmarkStart") {
         return None;
     }
     val(n, "name")?.strip_prefix(MARK)?.parse().ok()
 }
-fn is_ignored(n: Node<'_, '_>) -> bool {
+pub(super) fn is_ignored(n: Node<'_, '_>) -> bool {
     matches!(
         n.tag_name().name(),
         "bookmarkStart"
@@ -264,7 +279,7 @@ fn is_ignored(n: Node<'_, '_>) -> bool {
             | "permEnd"
     ) && n.tag_name().namespace() == Some(W)
 }
-fn canonical(n: Node<'_, '_>, out: &mut String) {
+pub(super) fn canonical(n: Node<'_, '_>, out: &mut String) {
     if !n.is_element() || is_ignored(n) {
         return;
     }
@@ -303,14 +318,14 @@ fn canonical(n: Node<'_, '_>, out: &mut String) {
 }
 
 #[derive(Debug, Clone)]
-struct Segment<'a, 'i> {
-    id: Option<usize>,
-    nodes: Vec<Node<'a, 'i>>,
+pub(super) struct Segment<'a, 'i> {
+    pub(super) id: Option<usize>,
+    pub(super) nodes: Vec<Node<'a, 'i>>,
 }
 
 /// Recognize markers both at body level and after Word has moved them into a
 /// paragraph. Refuse overlapping or partial ranges rather than silently merge.
-fn segments<'a, 'i>(doc: &'a Document<'i>) -> Result<Vec<Segment<'a, 'i>>> {
+pub(super) fn segments<'a, 'i>(doc: &'a Document<'i>) -> Result<Vec<Segment<'a, 'i>>> {
     let body = doc.descendants().find(|n| w(*n, "body")).ok_or_else(|| err("Word document has no body"))?;
     let mut result = Vec::<Segment>::new();
     let mut active = None::<(usize, String)>;
@@ -370,20 +385,20 @@ fn segments<'a, 'i>(doc: &'a Document<'i>) -> Result<Vec<Segment<'a, 'i>>> {
     Ok(result)
 }
 
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-struct Format {
-    bold: bool,
-    italic: bool,
-    strike: bool,
-    underline: bool,
-    mono: bool,
-    mark: bool,
-    vertical: String,
+#[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
+pub(super) struct Format {
+    pub(super) bold: bool,
+    pub(super) italic: bool,
+    pub(super) strike: bool,
+    pub(super) underline: bool,
+    pub(super) mono: bool,
+    pub(super) mark: bool,
+    pub(super) vertical: String,
 }
-fn on(n: Node<'_, '_>, name: &str) -> bool {
+pub(super) fn on(n: Node<'_, '_>, name: &str) -> bool {
     child(n, name).is_some_and(|c| !matches!(val(c, "val"), Some("0" | "false" | "off" | "none")))
 }
-fn format(r: Node<'_, '_>) -> Format {
+pub(super) fn format(r: Node<'_, '_>) -> Format {
     let Some(p) = child(r, "rPr") else {
         return Format::default();
     };
@@ -401,11 +416,11 @@ fn format(r: Node<'_, '_>) -> Format {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Piece {
+pub(super) enum Piece {
     Text(Format, String),
     Other { signature: String, markdown: Option<String> },
 }
-fn text(out: &mut Vec<Piece>, f: Format, s: &str) {
+pub(super) fn text(out: &mut Vec<Piece>, f: Format, s: &str) {
     if s.is_empty() {
         return;
     }
@@ -416,7 +431,7 @@ fn text(out: &mut Vec<Piece>, f: Format, s: &str) {
         out.push(Piece::Text(f, s.to_owned()));
     }
 }
-fn esc(s: &str) -> String {
+pub(super) fn esc(s: &str) -> String {
     let mut out = String::new();
     for (i, line) in s.split('\n').enumerate() {
         if i > 0 {
@@ -438,7 +453,7 @@ fn esc(s: &str) -> String {
     }
     out
 }
-fn formatted(f: &Format, s: &str) -> String {
+pub(super) fn formatted(f: &Format, s: &str) -> String {
     if f.mono {
         let max = s.split(|c| c != '`').map(str::len).max().unwrap_or(0) + 1;
         let tick = "`".repeat(max.max(1));
@@ -468,7 +483,7 @@ fn formatted(f: &Format, s: &str) -> String {
     }
     out
 }
-fn pieces_markdown(p: &[Piece]) -> Result<String> {
+pub(super) fn pieces_markdown(p: &[Piece]) -> Result<String> {
     let mut out = String::new();
     for p in p {
         match p {
@@ -484,7 +499,7 @@ fn pieces_markdown(p: &[Piece]) -> Result<String> {
     Ok(out)
 }
 
-fn drawing(n: Node<'_, '_>, d: &WordData, project: Option<&Path>) -> Result<Piece> {
+pub(super) fn drawing(n: Node<'_, '_>, d: &WordData, project: Option<&Path>) -> Result<Piece> {
     let Some(blip) = n.descendants().find(|x| x.has_tag_name((A, "blip"))) else {
         return Ok(unsupported(n));
     };
@@ -514,6 +529,12 @@ fn drawing(n: Node<'_, '_>, d: &WordData, project: Option<&Path>) -> Result<Piec
         .map(|(_, e)| e)
         .filter(|e| e.len() <= 5 && e.bytes().all(|b| b.is_ascii_alphanumeric()))
         .unwrap_or("bin");
+    if let Some(existing) = d.assets.get(&hash) {
+        return Ok(Piece::Other {
+            signature: format!("image:{hash}:{alt}"),
+            markdown: Some(format!("![{}](<{}>)", esc(alt), existing.replace('>', "%3E"))),
+        });
+    }
     let name = format!("assets/word-{}.{}", &hash[..24], extension);
     if let Some(project) = project {
         let p = project.join(&name);
@@ -531,13 +552,13 @@ fn drawing(n: Node<'_, '_>, d: &WordData, project: Option<&Path>) -> Result<Piec
         markdown: Some(format!("![{}]({name})", esc(alt))),
     })
 }
-fn unsupported(n: Node<'_, '_>) -> Piece {
+pub(super) fn unsupported(n: Node<'_, '_>) -> Piece {
     let mut raw = String::new();
     canonical(n, &mut raw);
     Piece::Other { signature: format!("{}:{}", n.tag_name().name(), digest(raw.as_bytes())), markdown: None }
 }
 
-fn tex(n: Node<'_, '_>) -> Option<String> {
+pub(super) fn tex(n: Node<'_, '_>) -> Option<String> {
     if !n.is_element() {
         return Some(String::new());
     }
@@ -576,14 +597,19 @@ fn tex(n: Node<'_, '_>) -> Option<String> {
         _ => None,
     }
 }
-fn math_piece(n: Node<'_, '_>, display: bool) -> Piece {
+pub(super) fn math_piece(n: Node<'_, '_>, display: bool) -> Piece {
     let mut raw = String::new();
     canonical(n, &mut raw);
     let markdown = tex(n).map(|t| if display { format!("$$\n{t}\n$$") } else { format!("${t}$") });
     Piece::Other { signature: format!("math:{}", digest(raw.as_bytes())), markdown }
 }
 
-fn inlines(n: Node<'_, '_>, d: &WordData, project: Option<&Path>, out: &mut Vec<Piece>) -> Result<()> {
+pub(super) fn inlines(
+    n: Node<'_, '_>,
+    d: &WordData,
+    project: Option<&Path>,
+    out: &mut Vec<Piece>,
+) -> Result<()> {
     for c in n.children().filter(|x| x.is_element()) {
         if is_ignored(c) || w(c, "pPr") || w(c, "rPr") {
             continue;
@@ -603,12 +629,16 @@ fn inlines(n: Node<'_, '_>, d: &WordData, project: Option<&Path>, out: &mut Vec<
                 } else if w(value, "drawing") || w(value, "pict") {
                     out.push(drawing(value, d, project)?);
                 } else if w(value, "footnoteReference") {
+                    let id = val(value, "id").unwrap_or("");
+                    let label = d.note_labels.get(id);
                     out.push(Piece::Other {
-                        signature: format!("footnote:{}", val(value, "id").unwrap_or("")),
-                        markdown: None,
+                        signature: format!("footnote:{}", label.map_or(id, String::as_str)),
+                        markdown: label.map(|l| format!("[^{l}]")),
                     });
                 } else if w(value, "instrText") || w(value, "fldChar") {
                     out.push(unsupported(value));
+                } else if w(value, "footnoteRef") || w(value, "endnoteRef") {
+                    // The note's own number mark: generated, not text.
                 } else if w(value, "noBreakHyphen") {
                     text(out, f.clone(), "‑");
                 } else {
@@ -631,21 +661,40 @@ fn inlines(n: Node<'_, '_>, d: &WordData, project: Option<&Path>, out: &mut Vec<
             out.push(Piece::Other { signature: sig, markdown: md });
         } else if m(c, "oMath") || m(c, "oMathPara") {
             out.push(math_piece(c, m(c, "oMathPara")));
-        } else if w(c, "smartTag") {
+        } else if w(c, "smartTag") || w(c, "ins") || w(c, "moveTo") || w(c, "customXml") {
+            // Tracked insertions are refused before reconciliation unless the
+            // caller explicitly accepts them; then they read as ordinary text.
             inlines(c, d, project, out)?;
+        } else if w(c, "del") || w(c, "moveFrom") {
+            // Accepted deletions: nothing to read.
+        } else if w(c, "sdt") {
+            if let Some(check) = c.descendants().find(|x| x.tag_name().name() == "checked") {
+                let on = check
+                    .attributes()
+                    .find(|a| a.name() == "val")
+                    .is_some_and(|a| matches!(a.value(), "1" | "true"));
+                out.push(Piece::Other {
+                    signature: format!("checkbox:{on}"),
+                    markdown: Some(if on { "[x] " } else { "[ ] " }.to_owned()),
+                });
+            } else if let Some(content) = child(c, "sdtContent") {
+                inlines(content, d, project, out)?;
+            } else {
+                out.push(unsupported(c));
+            }
         } else {
             out.push(unsupported(c));
         }
     }
     Ok(())
 }
-fn paragraph_signature(p: Node<'_, '_>, d: &WordData) -> Result<String> {
+pub(super) fn paragraph_signature(p: Node<'_, '_>, d: &WordData) -> Result<String> {
     let mut pieces = Vec::new();
     inlines(p, d, None, &mut pieces)?;
     let numbering = numbering(p, d);
     Ok(format!("p:{}:{numbering:?}:{pieces:?}", style(p)))
 }
-fn numbering(p: Node<'_, '_>, d: &WordData) -> Option<(usize, bool)> {
+pub(super) fn numbering(p: Node<'_, '_>, d: &WordData) -> Option<(usize, bool)> {
     let n = child(child(p, "pPr")?, "numPr")?;
     let level = property(n, "ilvl").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0).min(8);
     let num = property(n, "numId")?;
@@ -654,7 +703,7 @@ fn numbering(p: Node<'_, '_>, d: &WordData) -> Option<(usize, bool)> {
     }
     Some((level, d.numbered.get(num).and_then(|v| v.get(level)).copied().unwrap_or(false)))
 }
-fn fingerprint(nodes: &[Node<'_, '_>], d: &WordData) -> Result<String> {
+pub(super) fn fingerprint(nodes: &[Node<'_, '_>], d: &WordData) -> Result<String> {
     let mut out = String::new();
     for n in nodes {
         if w(*n, "p") {
@@ -715,7 +764,7 @@ pub(super) fn inspect<Rd: Read + Seek>(zip: &mut ZipArchive<Rd>) -> Result<Inspe
     Ok(Inspection { group_hashes, unmarked, body_hash, auxiliary_hash: data.auxiliary_hash })
 }
 
-fn para(p: Node<'_, '_>, d: &WordData, project: &Path, heading: Option<u8>) -> Result<String> {
+pub(super) fn para(p: Node<'_, '_>, d: &WordData, project: &Path, heading: Option<u8>) -> Result<String> {
     let mut pieces = Vec::new();
     inlines(p, d, Some(project), &mut pieces)?;
     let style = style(p);
@@ -754,7 +803,7 @@ fn para(p: Node<'_, '_>, d: &WordData, project: &Path, heading: Option<u8>) -> R
     }
     Ok(content)
 }
-fn table(n: Node<'_, '_>, d: &WordData, project: &Path) -> Result<String> {
+pub(super) fn table(n: Node<'_, '_>, d: &WordData, project: &Path) -> Result<String> {
     let mut rows = Vec::new();
     for r in n.children().filter(|x| w(*x, "tr")) {
         let mut cells = Vec::new();
@@ -791,7 +840,7 @@ fn table(n: Node<'_, '_>, d: &WordData, project: &Path) -> Result<String> {
     }
     Ok(lines.join("\n"))
 }
-fn render_nodes(
+pub(super) fn render_nodes(
     nodes: &[Node<'_, '_>],
     d: &WordData,
     project: &Path,

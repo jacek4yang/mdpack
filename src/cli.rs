@@ -156,7 +156,7 @@ const STRIP_USAGE: &str = "mdpack strip [-f] [-o FILE.docx] FILE.docx\nCreate a 
 
 fn parse_portable(args: impl IntoIterator<Item = OsString>, strip: bool) -> Result<Command> {
     let mut parser = lexopt::Parser::from_args(args);
-    let (mut input, mut output, mut original, mut force) = (None, None, false, false);
+    let (mut input, mut output, mut original, mut force, mut best_effort) = (None, None, false, false, false);
     while let Some(arg) = parser.next()? {
         match arg {
             Short('h') | Long("help") => {
@@ -164,6 +164,7 @@ fn parse_portable(args: impl IntoIterator<Item = OsString>, strip: bool) -> Resu
             }
             Short('o') | Long("output") => output = Some(PathBuf::from(parser.value()?)),
             Long("original") if !strip => original = true,
+            Long("best-effort") if !strip => best_effort = true,
             Short('f') | Long("force") if strip => force = true,
             Value(v) => set_input(&mut input, v)?,
             other => return Err(other.unexpected().into()),
@@ -174,7 +175,7 @@ fn parse_portable(args: impl IntoIterator<Item = OsString>, strip: bool) -> Resu
         let output = output.unwrap_or_else(|| input.with_extension("clean.docx"));
         Ok(Command::Strip { input, output, force })
     } else {
-        Ok(Command::Unpack(portable::UnpackOptions { input, output, original }))
+        Ok(Command::Unpack(portable::UnpackOptions { input, output, original, best_effort }))
     }
 }
 

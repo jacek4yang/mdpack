@@ -44,6 +44,8 @@ pub struct BodyParts {
     pub has_toc: bool,
     /// The front matter is a section of its own with roman page numbers.
     pub front_section: bool,
+    /// Lower-case footnote labels in the order of their Word ids (id = index + 1).
+    pub note_labels: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -273,6 +275,7 @@ impl<'a> Body<'a> {
             self.parts.footnotes.push_str(note.xml.as_deref().unwrap_or("<w:p/>"));
             self.parts.footnotes.push_str("</w:footnote>");
         }
+        self.parts.note_labels = self.note_order.clone();
         Ok(self.parts)
     }
 
