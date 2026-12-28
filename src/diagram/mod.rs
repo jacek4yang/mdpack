@@ -6,6 +6,8 @@
 pub mod agent;
 mod flow;
 #[cfg(feature = "diagrams")]
+pub mod geometry;
+#[cfg(feature = "diagrams")]
 mod mermaid;
 mod sequence;
 
@@ -22,6 +24,11 @@ pub fn is_diagram(lang: &str) -> bool {
 
 /// Draws a diagram. The error is one line, meant for a warning.
 pub fn render(lang: &str, source: &str, cfg: &Config) -> Result<Picture, String> {
+    render_markup(lang, source, cfg).map(|(picture, _)| picture)
+}
+
+/// Draws a diagram and keeps the SVG markup that the layout produced.
+pub fn render_markup(lang: &str, source: &str, cfg: &Config) -> Result<(Picture, String), String> {
     if source.trim().is_empty() {
         return Err("the diagram is empty".into());
     }
@@ -43,10 +50,10 @@ fn at_line(message: &str, line: Option<usize>) -> String {
 }
 
 #[cfg(feature = "diagrams")]
-use mermaid::draw;
+use mermaid::draw_markup as draw;
 
 #[cfg(not(feature = "diagrams"))]
-fn draw(_: &str, _: &Config) -> Result<Picture, (String, Option<usize>)> {
+fn draw(_: &str, _: &Config) -> Result<(Picture, String), (String, Option<usize>)> {
     Err(("this build of mdpack cannot draw diagrams (cargo feature `diagrams`)".into(), None))
 }
 

@@ -21,7 +21,8 @@ const STACK: usize = 32 * 1024 * 1024;
 
 type Failure = (String, Option<usize>);
 
-pub(super) fn draw(source: &str, cfg: &Config) -> Result<Picture, Failure> {
+/// The drawing and the SVG markup it was made from, with Merman's element data.
+pub(super) fn draw_markup(source: &str, cfg: &Config) -> Result<(Picture, String), Failure> {
     let renderer = renderer(cfg)?;
     std::thread::scope(|scope| {
         std::thread::Builder::new()
@@ -33,7 +34,7 @@ pub(super) fn draw(source: &str, cfg: &Config) -> Result<Picture, Failure> {
     })
 }
 
-fn render(renderer: &Renderer, source: &str, cfg: &Config) -> Result<Picture, Failure> {
+fn render(renderer: &Renderer, source: &str, cfg: &Config) -> Result<(Picture, String), Failure> {
     let text_width = f64::from(cfg.text_width()) / 15.0 * f64::from(cfg.figure.max_width);
     let svg = |adaptation| {
         let mut request = renderer.default_svg_request();
@@ -42,16 +43,18 @@ fn render(renderer: &Renderer, source: &str, cfg: &Config) -> Result<Picture, Fa
         let control = OperationControl::new().with_deadline(TIME_LIMIT);
         renderer.render_svg_with(source, request, control).map(|out| out.svg().to_owned())
     };
-    let draw = |markup: String| picture::from_svg(markup.as_bytes(), None).map_err(|e| (e, None));
+    let draw = |markup: String| {
+        picture::from_svg(markup.as_bytes(), None).map(|p| (p, markup)).map_err(|e| (e, None))
+    };
 
     let natural = draw(svg(LayoutAdaptation::None).map_err(|e| failure(&e, source))?)?;
     let width = |p: &Picture| f64::from(p.width) / 0.75;
-    if width(&natural) * MIN_SCALE <= text_width {
+    if width(&natural.0) * MIN_SCALE <= text_width {
         return Ok(natural);
     }
     // Too wide to stay legible: let the layout fold what it can.
     match svg(LayoutAdaptation::FitWidth).map(draw) {
-        Ok(Ok(folded)) if folded.width < natural.width => Ok(folded),
+        Ok(Ok(folded)) if folded.0.width < natural.0.width => Ok(folded),
         _ => Ok(natural),
     }
 }

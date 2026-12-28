@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="80" viewBox="0 0 240 80">
+  <!-- A node whose label is wider than its box: the check must fail. -->
+  <g data-et="node" data-id="gateway" transform="translate(10,20)">
+    <rect width="60" height="36" fill="none" stroke="black"/>
+    <text x="30" y="23" text-anchor="middle" font-size="14" font-family="serif">Policy enforcement gateway</text>
+  </g>
+  <g data-et="node" data-id="store" transform="translate(160,20)">
+    <rect width="70" height="36" fill="none" stroke="black"/>
+    <text x="35" y="23" text-anchor="middle" font-size="14" font-family="serif">Store</text>
+  </g>
+  <path data-et="edge" data-id="L_gateway_store_0" d="M70,38L160,38" stroke="black"/>
+</svg>

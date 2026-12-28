@@ -55,6 +55,13 @@ pub(super) fn draw(data: &[u8], base: Option<&Path>) -> Result<Drawing> {
     Ok(Drawing { png, svg: portable.then_some(svg), width: width * 0.75, height: height * 0.75 })
 }
 
+/// Parses SVG with the same fonts as [`draw`], for measuring what it shows.
+pub(crate) fn tree(data: &[u8]) -> Result<usvg::Tree> {
+    let resolvers = usvg::Resolvers { font: &*FONTS, ..usvg::Resolvers::default() };
+    usvg::Tree::from_data(data, &usvg::Options::default(), &resolvers)
+        .map_err(|e| format!("cannot read SVG: {e}"))
+}
+
 /// The system fonts, indexed when the first text needs them.
 static FONTS: LazyLock<Fonts> = LazyLock::new(|| {
     let mut db = Database::new();

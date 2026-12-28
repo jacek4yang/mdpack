@@ -57,6 +57,8 @@ const VALUED: &[&str] = &[
     "video",
     "evidence",
     "lang",
+    "expect-label",
+    "expect-edge",
     "as",
     "schema",
     "fields",
@@ -131,6 +133,11 @@ impl Args {
         self.options.iter().rev().find(|(n, _)| n == name).and_then(|(_, v)| v.as_deref())
     }
 
+    /// Every value of an option that may be repeated.
+    pub fn all(&self, name: &str) -> Vec<&str> {
+        self.options.iter().filter(|(n, _)| n == name).filter_map(|(_, v)| v.as_deref()).collect()
+    }
+
     pub fn flag(&self, name: &str) -> bool {
         self.options.iter().any(|(n, _)| n == name)
     }
@@ -165,7 +172,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("patch", "apply a patch plan to a DOCX: patch FILE.docx --plan PLAN.json"),
     ("diff", "compare two DOCX packages: diff A.docx B.docx"),
     ("validate", "check a DOCX package: validate FILE.docx"),
-    ("diagram", "render a diagram from stdin: diagram --kind flowchart -o out.svg"),
+    ("diagram", "draw one diagram and measure it: diagram - --lang mermaid -o out.svg"),
     ("course", "course submission checks: course check DIR"),
 ];
 

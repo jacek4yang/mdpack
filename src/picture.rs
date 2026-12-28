@@ -419,6 +419,12 @@ pub fn from_svg(data: &[u8], base: Option<&Path>) -> Result<Picture> {
     })
 }
 
+/// An SVG parsed with the fonts drawings use, text laid out.
+#[cfg(feature = "svg")]
+pub(crate) fn svg_tree(data: &[u8]) -> Result<resvg::usvg::Tree> {
+    svg::tree(data)
+}
+
 #[cfg(not(feature = "svg"))]
 pub fn from_svg(_: &[u8], _: Option<&Path>) -> Result<Picture> {
     Err("this build of mdpack has no SVG support; convert the file to PNG".into())

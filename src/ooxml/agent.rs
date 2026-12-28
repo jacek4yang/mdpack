@@ -524,7 +524,7 @@ fn patch_inner(a: &Args) -> Res {
 }
 
 /// Write to a temporary file beside `out`, then rename it into place.
-fn publish(out: &Path, bytes: &[u8], replace: bool) -> Result<(), Failure> {
+pub(crate) fn publish(out: &Path, bytes: &[u8], replace: bool) -> Result<(), Failure> {
     let fail = |m: String| Failure::Diag(Diagnostic::error("output.write", m), exit::FAILED);
     let dir = out.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let mut tmp = tempfile::Builder::new()
