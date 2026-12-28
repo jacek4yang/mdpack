@@ -65,6 +65,9 @@ pub struct Families {
     /// Height of one "single" line of body text in em, as Word computes it
     /// from the fonts' metrics (the larger of the Latin and CJK fonts).
     pub line_em: f64,
+    /// Body or heading families with no bold face. Word draws their bold
+    /// text with a thicker outline; the PDF does the same.
+    pub no_bold: Vec<String>,
 }
 
 /// Word's single line height of a font, in em: the Windows ascent and descent,
@@ -274,7 +277,19 @@ impl Store {
                 .and_then(|f| line_em_of(&f))
         };
         let line_em = [em(&get("latin")), em(&get("body"))].into_iter().flatten().fold(0.0f64, f64::max);
+        let mut no_bold: Vec<String> = Vec::new();
+        for family in [get("body"), get("heading")] {
+            let lower = family.to_lowercase();
+            let mut faces = self.book().select_family(&lower).peekable();
+            let has_faces = faces.peek().is_some();
+            let bold =
+                faces.any(|i| self.book().info(i).is_some_and(|f| f.variant.weight.to_number() >= 600));
+            if has_faces && !bold && !no_bold.contains(&family) {
+                no_bold.push(family);
+            }
+        }
         Families {
+            no_bold,
             line_em: if line_em > 0.0 { line_em } else { 1.17 },
             latin: get("latin"),
             body: get("body"),

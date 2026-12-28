@@ -24,8 +24,8 @@ only and is never part of mdpack.
 | build | features | what is missing |
 |-------|----------|-----------------|
 | default | `diagrams`, `pdf` (and `svg`) | nothing |
-| `--no-default-features --features diagrams` | no PDF engine | `build --emit pdf` and `preview` report `pdf.not_built`; DOCX, diagrams and all DOCX agent commands work |
-| `--no-default-features` | none | diagrams stay as source code (with a warning), SVG images are not converted, no PDF |
+| `--no-default-features --features diagrams` | no PDF engine | `build --emit pdf` and `preview` report `pdf.not_built` and the DOCX is still written; diagrams and all DOCX agent commands work |
+| `--no-default-features` | none | diagrams stay as source code (`diagram.raw`: a warning in draft mode, an error in final mode), SVG images are not converted, no PDF |
 
 Every build is offline: no network access, no helper executable, no JavaScript engine, browser, TeX, Pandoc or Office
 in the production path. The acceptance suite runs the release binary with an empty `PATH` and a fresh `HOME`.

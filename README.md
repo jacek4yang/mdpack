@@ -314,7 +314,8 @@ are reported and never fetched, and XML with a document type declaration is refu
 against its recorded digest before anything is extracted.
 
 ### Known limits
-* PDF: when the body font has no bold face (WenQuanYi, for one), bold is synthesised and reported. A display equation
+* PDF: when the Chinese family has no bold face (SimHei and WenQuanYi have none), bold Chinese text is drawn with a
+  thicker outline, as Word does, and `font.synthetic_bold` says so. A display equation
   block takes one number; several `\label`s in it give one number and a `math.row_labels` warning. Class diagram
   member rows are not tied to their box, so one touching the box edge is not reported.
 * Project builds do not embed the Markdown in the DOCX; `unpack` reconstructs a built DOCX best effort. Use

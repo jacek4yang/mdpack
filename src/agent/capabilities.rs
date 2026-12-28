@@ -93,7 +93,7 @@ pub fn report() -> Value {
             },
         },
         "renderer": {
-            "pdf": if pdf { json!(crate::pdf::ENGINE) } else { Value::Null },
+            "pdf": pdf_engine(),
             "diagrams": if diagrams { json!("merman 0.13.1 (in-process)") } else { Value::Null },
             "svg": if cfg!(feature = "svg") { json!("resvg (in-process)") } else { Value::Null },
             "math": "LaTeX subset to OMML (DOCX) and Typst (PDF), in-process",
@@ -139,6 +139,16 @@ pub fn report() -> Value {
             "Course evidence, originality and video content are left to a person.",
         ],
     })
+}
+
+#[cfg(feature = "pdf")]
+fn pdf_engine() -> Value {
+    json!(crate::pdf::ENGINE)
+}
+
+#[cfg(not(feature = "pdf"))]
+fn pdf_engine() -> Value {
+    Value::Null
 }
 
 #[cfg(test)]

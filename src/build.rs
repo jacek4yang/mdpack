@@ -11,6 +11,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+#[cfg(feature = "pdf")]
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 

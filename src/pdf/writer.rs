@@ -388,6 +388,14 @@ impl<'a> Writer<'a> {
         );
         let _ = writeln!(o, "#show emph: set text(font: {})", f.emphasis_list());
         let _ = writeln!(o, "#show strong: set text(font: {})", f.heading_list());
+        if !f.no_bold.is_empty() {
+            // The Chinese family has no bold face. Word thickens the outline of
+            // its bold text; so does the PDF, for those characters only.
+            let _ = writeln!(
+                o,
+                "#show regex(\"[\\p{{Han}}\\u{{3000}}-\\u{{303f}}\\u{{ff00}}-\\u{{ffef}}]+\"): it => context {{ let w = text.weight; if (type(w) == int and w >= 600) or (type(w) == str and w in (\"semibold\", \"bold\", \"extrabold\", \"black\")) {{ text(stroke: 0.028em + text.fill, it) }} else {{ it }} }}"
+            );
+        }
         let _ = writeln!(o, "#show link: set text(fill: {})", color(&cfg.color.link));
         let _ = writeln!(o, "#show footnote.entry: set text(size: {})", pt(f64::from(cfg.size.footnote.0)));
         let _ = writeln!(o, "#show footnote.entry: set par(first-line-indent: 0pt)");

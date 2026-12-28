@@ -585,6 +585,10 @@ fn typography_reaches_both_outputs() {
     let xml = part(&docx, "word/document.xml");
     assert_eq!(xml.matches("w:fmt=\"lowerRoman\"").count(), 1);
     assert!(xml.find("lowerRoman") < xml.find("w:fmt=\"decimal\""));
+    // Bold Chinese stays bold in the PDF when the family has no bold face.
+    let typ = std::fs::read_to_string(thesis.join("out/.mdpack/thesis.typ")).unwrap();
+    let synthetic = codes(&build).iter().any(|c| c == "font.synthetic_bold");
+    assert_eq!(synthetic, typ.contains("text(stroke: 0.028em + text.fill, it)"), "{:?}", codes(&build));
 
     let pv = t.path("pv");
     let preview = t.ok(&["preview", s(&thesis), "--pages", "1-9", "--out-dir", s(&pv)]);

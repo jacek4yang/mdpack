@@ -127,6 +127,17 @@ pub fn font_setup(prep: &Prepared) -> (Profile, Vec<PathBuf>, Vec<Diagnostic>) {
 /// Font choices for a configuration, as diagnostics.
 pub fn font_diagnostics(families: &fonts::Families, profile: Profile, final_build: bool) -> Vec<Diagnostic> {
     let mut out = Vec::new();
+    for family in &families.no_bold {
+        out.push(
+            Diagnostic::info(
+                "font.synthetic_bold",
+                format!("{family} has no bold face; bold Chinese text is drawn with a thicker outline, as Word does"),
+            )
+            .observed(family.clone())
+            .repair("Install a family with a bold face, or accept the synthetic bold.", "environment")
+            .provenance(ENGINE),
+        );
+    }
     for c in &families.choices {
         if c.used.is_empty() {
             out.push(

@@ -517,6 +517,7 @@ fn build_cmd(a: &Args) -> Res {
     Ok(if ok { e } else { e.with_exit(exit::FAILED) })
 }
 
+#[cfg(feature = "pdf")]
 fn pages_arg(a: &Args) -> Result<Vec<usize>, Failure> {
     let Some(p) = a.get("pages") else { return Ok(vec![]) };
     let mut out = Vec::new();

@@ -6,11 +6,15 @@
 //! printf 'pie\n "a": 1\n' | mdpack diagram - --lang mermaid --format png -o pie.png --json
 //! ```
 
+#[cfg(feature = "diagrams")]
 use std::path::Path;
 
+#[cfg(feature = "diagrams")]
 use serde_json::{Value, json};
 
-use crate::agent::cli::{Args, Failure, read_input};
+#[cfg(feature = "diagrams")]
+use crate::agent::cli::read_input;
+use crate::agent::cli::{Args, Failure};
 use crate::agent::{Diagnostic, Envelope, exit};
 
 #[cfg(not(feature = "diagrams"))]
