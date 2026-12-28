@@ -345,7 +345,7 @@ impl<'a> Writer<'a> {
         let lang = if cfg.zh { "lang: \"zh\", region: \"cn\"" } else { "lang: \"en\"" };
         let _ = writeln!(
             o,
-            "#set text(font: {}, size: {}, {lang}, top-edge: 0.8em, bottom-edge: -0.2em, fill: {}, cjk-latin-spacing: none)",
+            "#set super(typographic: false)\n#set sub(typographic: false)\n#set text(font: {}, size: {}, {lang}, top-edge: 0.8em, bottom-edge: -0.2em, fill: {}, cjk-latin-spacing: none)",
             f.body_list(),
             pt(body),
             color(&cfg.color.text)
@@ -473,6 +473,9 @@ impl<'a> Writer<'a> {
     fn component(&mut self, c: &Expanded) {
         let Some(t) = self.input.template else { return };
         let label = format!("mdp-c-{}", label_name(&c.component));
+        if c.centered {
+            self.out.push_str("#v(1fr)\n");
+        }
         let _ = writeln!(self.out, "#block(width: 100%, breakable: true)[");
         for node in &c.nodes {
             match node {
@@ -536,6 +539,9 @@ impl<'a> Writer<'a> {
             }
         }
         let _ = writeln!(self.out, "] <{label}>");
+        if c.centered {
+            self.out.push_str("#v(1fr)\n");
+        }
         self.written.marked.push(Marked {
             label,
             id: c.component.clone(),
@@ -619,11 +625,12 @@ impl<'a> Writer<'a> {
                 let _ = writeln!(self.out, "] <{}>", label_name(&format!("h-{slug}")));
             }
             _ => {
-                let _ = write!(
-                    self.out,
-                    "#block(width: 100%, sticky: {sticky}, breakable: {})[",
-                    kind != "figure"
-                );
+                // Short tables stay on one page, as `keep_rows` makes Word keep them.
+                let breakable = match &b.kind {
+                    BlockKind::Table(t) => t.head.len() + t.body.len() > self.cfg.table.keep_rows,
+                    _ => kind != "figure",
+                };
+                let _ = write!(self.out, "#block(width: 100%, sticky: {sticky}, breakable: {breakable})[");
                 self.block(b, line, true);
                 let _ = writeln!(self.out, "] <{label}>");
             }

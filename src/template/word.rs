@@ -199,7 +199,7 @@ fn run(out: &mut String, r: &Run) {
 
 /// A section break that ends a page of its own (cover, declaration): same
 /// geometry as the body, no header or footer, so no page number shows.
-pub fn own_page_break(cfg: &Config) -> String {
+pub fn own_page_break(cfg: &Config, centered: bool) -> String {
     let full = crate::docx::page::section(cfg, crate::docx::page::Numbers::Continue);
     let mut s = String::with_capacity(full.len());
     let mut rest = full.as_str();
@@ -209,6 +209,22 @@ pub fn own_page_break(cfg: &Config) -> String {
         rest = &rest[end..];
     }
     s.push_str(rest);
+    if centered {
+        // CT_SectPr order: vAlign comes before noEndnote, titlePg, textDirection, bidi, rtlGutter, docGrid.
+        let at = [
+            "<w:noEndnote",
+            "<w:titlePg",
+            "<w:textDirection",
+            "<w:bidi",
+            "<w:rtlGutter",
+            "<w:docGrid",
+            "</w:sectPr>",
+        ]
+        .iter()
+        .find_map(|t| s.find(t))
+        .unwrap_or(s.len());
+        s.insert_str(at, "<w:vAlign w:val=\"center\"/>");
+    }
     // The default section type starts a new page.
     format!("<w:p><w:pPr>{s}</w:pPr></w:p>")
 }

@@ -152,6 +152,7 @@ after = "6pt"
 description = "One balanced page: survey title, course, student details and the core paper block."
 own_page = true
 max_pages = 1
+vertical = "center"
 adjustable = ["size", "before", "after", "line"]
 fit = [
   { style = "cover_title", before = "12pt", after = "10pt" },
@@ -178,7 +179,7 @@ items = [
       { kind = "para", role = "title", style = "paper_title", text = "{paper.title}" },
       { kind = "para", role = "authors", style = "paper_authors", text = "{paper.authors|authors}" },
       { kind = "para", role = "affiliations", style = "paper_affiliations", text = "{paper.affiliations|affiliations}" },
-      { kind = "para", role = "venue", style = "paper_venue", text = "*{paper.venue}* {paper.year}{paper.pages|prefix:\", pp. \"}" },
+      { kind = "para", role = "venue", style = "paper_venue", text = "*{paper.venue}* {paper.year}{paper.pages|prefix:\", pp.\u00A0\"}" },
       { kind = "para", role = "doi", style = "paper_affiliations", text = "DOI: {paper.doi}", when = "paper.doi" },
   ] },
   { kind = "each", role = "core_paper", over = "papers", as = "paper", max = 4, when = "papers.len > 1", items = [

@@ -280,7 +280,7 @@ impl Prepared {
                     extras.prelude.push_str(&word::component_xml(t, c, cfg, &mut id));
                     if c.own_page {
                         extras.restart_numbering = true;
-                        extras.prelude.push_str(&word::own_page_break(cfg));
+                        extras.prelude.push_str(&word::own_page_break(cfg, c.centered));
                     }
                 }
                 FrontItem::Toc | FrontItem::Body => break,

@@ -70,6 +70,8 @@ pub struct Expanded {
     pub component: String,
     pub own_page: bool,
     pub max_pages: Option<usize>,
+    /// Centred on its page (only with `own_page`).
+    pub centered: bool,
     pub nodes: Vec<Node>,
 }
 
@@ -91,6 +93,7 @@ pub fn component(template: &Template, name: &str, values: &Value) -> Result<Opti
         component: name.to_owned(),
         own_page: c.own_page,
         max_pages: c.max_pages,
+        centered: c.own_page && c.vertical.as_deref() == Some("center"),
         nodes: out,
     }))
 }

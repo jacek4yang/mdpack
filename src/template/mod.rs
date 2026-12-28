@@ -274,6 +274,9 @@ pub struct Component {
     pub own_page: bool,
     /// Layout constraint checked on the rendered PDF.
     pub max_pages: Option<usize>,
+    /// `top` (default) or `center`: a page of its own centred vertically,
+    /// as Word's section vertical alignment does.
+    pub vertical: Option<String>,
     /// Style overrides tried, in order, when the component overflows
     /// `max_pages`. Only properties listed in `adjustable` may change.
     pub fit: Vec<FitStep>,
@@ -529,6 +532,11 @@ impl Template {
         for (name, c) in &spec.components {
             let mut depth = 0;
             check_items(&c.items, spec, &format!("components.{name}"), &mut depth)?;
+            if let Some(v) = &c.vertical
+                && !matches!(v.as_str(), "top" | "center")
+            {
+                return Err(format!("components.{name}.vertical: {v:?}; use top or center"));
+            }
             for step in &c.fit {
                 if !spec.styles.contains_key(&step.style) {
                     return Err(format!("components.{name}.fit: unknown style {}", step.style));

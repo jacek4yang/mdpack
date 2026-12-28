@@ -1,6 +1,6 @@
 # 相关工作 {#sec:related}
 
-已有工作大致分为三类：输入过滤、输出约束与系统隔离 [@mock2024; @zhang2023]。表 @tbl:related 概括了它们的主要特点。
+已有工作大致分为三类：输入过滤、输出约束与系统隔离[@mock2024; @zhang2023]。@tbl:related 概括了它们的主要特点。
 
 Table: 相关工作对比 {#tbl:related}
 
