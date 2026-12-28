@@ -397,6 +397,8 @@ pub fn paragraphs(doc: &Document, sheet: &StyleSheet, ids: &IdMap) -> Vec<Para> 
 }
 
 fn role_matches(roles: &[String], want: &str) -> bool {
+    // `cover.*` and `cover` both mean the cover and everything under it.
+    let want = want.strip_suffix(".*").unwrap_or(want);
     roles.iter().any(|r| r == want || r.strip_prefix(want).is_some_and(|rest| rest.starts_with('.')))
 }
 

@@ -88,6 +88,11 @@ struct Writer<'a> {
     picture_cache: HashMap<String, Option<(String, f32, f32)>>,
     line_of: Vec<usize>,
     block_index: usize,
+    /// A heading body is repeated by outlines and running heads, so its
+    /// marks are placed once, just before the heading.
+    in_heading: bool,
+    /// Roman front matter is still open: the contents end it.
+    roman_open: bool,
 }
 
 /// Typst string literal.
@@ -106,6 +111,17 @@ pub fn lit(s: &str) -> String {
     }
     out.push('"');
     out
+}
+
+/// Names of the `mdpack:mark:` anchors directly inside a heading.
+fn marks<'b>(content: &'b [Inline<'_>]) -> Vec<&'b str> {
+    content
+        .iter()
+        .filter_map(|i| match i {
+            Inline::Link { dest, .. } => dest.strip_prefix("mdpack:mark:"),
+            _ => None,
+        })
+        .collect()
 }
 
 /// A label name Typst accepts.
@@ -178,6 +194,8 @@ pub fn write(input: &Input<'_>) -> Written {
         picture_cache: HashMap::new(),
         line_of: line_starts(input.markdown),
         block_index: 0,
+        in_heading: false,
+        roman_open: false,
     };
     let mut parsed = parse::blocks(&normalized.text, &w.cfg);
     let mut blocks = Vec::new();
@@ -212,34 +230,31 @@ pub fn write(input: &Input<'_>) -> Written {
             FrontPart::Body => FrontPart::Body,
         })
         .collect();
+    // Front matter runs in roman numbers up to the contents, wherever they
+    // stand, as the Word section break does; with no contents it is plain.
+    let has_toc = parts.iter().any(|p| matches!(p, FrontPart::Toc))
+        || blocks.iter().any(|b| matches!(b.kind, BlockKind::Toc));
+    let roman = w.cfg.page.roman_front_matter && has_toc;
     let mut page_started = false;
     for part in &parts {
         match part {
             FrontPart::Component(c) => {
                 w.component(c);
-                if c.own_page {
-                    w.start_numbered_pages(false);
+                if c.own_page && !page_started {
+                    w.start_numbered_pages(roman);
                     page_started = true;
                 }
             }
             FrontPart::Toc => {
-                if w.cfg.page.roman_front_matter && !page_started {
-                    w.start_numbered_pages(true);
-                    page_started = true;
-                } else if !page_started {
-                    w.start_numbered_pages(false);
+                if !page_started {
+                    w.start_numbered_pages(roman);
                     page_started = true;
                 }
                 w.toc();
-                if w.cfg.page.roman_front_matter {
-                    w.out.push_str("#set page(numbering: \"1\")\n#counter(page).update(1)\n");
-                } else if w.cfg.toc.new_page {
-                    w.out.push_str("#pagebreak(weak: true)\n");
-                }
             }
             FrontPart::Body => {
                 if !page_started {
-                    w.start_numbered_pages(false);
+                    w.start_numbered_pages(roman);
                     page_started = true;
                 }
                 body_started = true;
@@ -449,6 +464,7 @@ impl<'a> Writer<'a> {
         let footer = self.footer_or_header(&self.cfg.page.footer.clone());
         let header = self.footer_or_header(&self.cfg.page.header.clone());
         let numbering = if roman { "i" } else { "1" };
+        self.roman_open = roman;
         let _ = writeln!(
             self.out,
             "#set page(numbering: \"{numbering}\", footer: {footer}, header: {header})\n#counter(page).update(1)"
@@ -457,15 +473,22 @@ impl<'a> Writer<'a> {
 
     fn toc(&mut self) {
         let title = self.cfg.label(Label::Contents);
+        if self.cfg.toc.new_page || self.roman_open {
+            self.out.push_str("#pagebreak(weak: true)\n");
+        }
         let _ = writeln!(
             self.out,
-            "#outline(title: [#align(center)[#text(font: {}, size: {}, weight: \"bold\")[#{}]]], depth: {}, indent: auto)",
+            "#outline(title: [#align(center)[#text(font: {}, size: {}, weight: \"bold\")[#{}]]], depth: {}, indent: auto) <mdp-toc>",
             self.fonts().heading_list(),
             pt(f64::from(self.cfg.size.h1.0)),
             lit(title),
             self.cfg.toc.depth.max(1)
         );
-        if self.cfg.toc.new_page || self.cfg.page.roman_front_matter {
+        if self.roman_open {
+            self.roman_open = false;
+            self.out
+                .push_str("#pagebreak(weak: true)\n#set page(numbering: \"1\")\n#counter(page).update(1)\n");
+        } else if self.cfg.toc.new_page || self.cfg.page.roman_front_matter {
             self.out.push_str("#pagebreak(weak: true)\n");
         }
     }
@@ -616,14 +639,21 @@ impl<'a> Writer<'a> {
                     self.out.push_str("#pagebreak(weak: true)\n");
                 }
                 let number = self.heading_numbers.next().flatten();
+                for name in marks(content) {
+                    let _ = writeln!(self.out, "#metadata(none)<{}>", label_name(name));
+                }
                 let _ = write!(self.out, "#heading(level: {level}, numbering: none)[");
                 if let Some(n) = number {
                     self.out.push('#');
                     self.out.push_str(&lit(&n));
                 }
+                self.in_heading = true;
                 self.inlines(content, line);
+                self.in_heading = false;
                 let _ = writeln!(self.out, "] <{}>", label_name(&format!("h-{slug}")));
             }
+            // The contents set page numbering, which a block may not hold.
+            BlockKind::Toc => self.toc(),
             _ => {
                 // Short tables stay on one page, as `keep_rows` makes Word keep them.
                 let breakable = match &b.kind {
@@ -798,7 +828,7 @@ impl<'a> Writer<'a> {
         // Centred formula, number flush right on the last line, as in Word.
         let _ = write!(
             self.out,
-            "#grid(columns: (4em, 1fr, 4em), align: (left, center, right + bottom), [], math.equation(block: true, numbering: none, $ {} $), [{number}])",
+            "#grid(columns: (4em, 1fr, 4em), align: (left + horizon, center + horizon, right + horizon), [], math.equation(block: true, numbering: none, $ {} $), [{number}])",
             m.omml
         );
     }
@@ -959,7 +989,9 @@ impl<'a> Writer<'a> {
             let (kind, rest) = spec.split_once(':').unwrap_or((spec, ""));
             match kind {
                 "mark" => {
-                    let _ = write!(self.out, "#metadata(none)<{}>", label_name(rest));
+                    if !self.in_heading {
+                        let _ = write!(self.out, "#metadata(none)<{}>", label_name(rest));
+                    }
                     self.inlines(content, line);
                 }
                 "seq" => {

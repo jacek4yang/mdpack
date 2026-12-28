@@ -21,6 +21,21 @@ USAGE:
     mdpack strip [OPTIONS] <FILE.docx>  remove embedded source from a copy
     mdpack <FILE.md>                    same as `mdpack pack`
 
+PROJECTS AND AGENTS (add --json for one mdpack.result/1 object on stdout):
+    mdpack capabilities                 what this build can do: formats, templates, edits, limits
+    mdpack schema [NAME]                JSON schemas of results, selectors and patch plans
+    mdpack init --template ID DIR       start a project (report, xidian-cyber-survey, xidian-graduate)
+    mdpack check DIR                    diagnose a project without writing outputs
+    mdpack build DIR --emit docx,pdf    write the DOCX and the PDF
+    mdpack preview DIR --pages 1        render PDF pages to PNG with a placement map
+    mdpack explain DIR --id ID          where a value and its formatting come from
+    mdpack query FILE.docx --selector S find paragraphs, runs and parts in any DOCX
+    mdpack patch FILE.docx --plan P -o OUT  guarded, atomic DOCX edits (--dry-run first)
+    mdpack diff A.docx B.docx           what changed between two DOCX packages
+    mdpack validate FILE.docx           check a DOCX package
+    mdpack diagram FILE|- -o OUT.svg    draw one diagram and measure its labels and edges
+    mdpack course check DIR             course submission checks
+
 Run `mdpack <COMMAND> --help` for the options.
 ";
 

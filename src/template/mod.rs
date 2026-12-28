@@ -101,6 +101,10 @@ pub const BUILTINS: &[Builtin] = &[
                 include_str!("../../templates/xidian-graduate/scaffold/content/00-abstract.md"),
             ),
             (
+                "content/00-contents.md",
+                include_str!("../../templates/xidian-graduate/scaffold/content/00-contents.md"),
+            ),
+            (
                 "content/01-introduction.md",
                 include_str!("../../templates/xidian-graduate/scaffold/content/01-introduction.md"),
             ),

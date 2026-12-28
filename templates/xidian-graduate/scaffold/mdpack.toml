@@ -1,6 +1,6 @@
 [project]
 template = "xidian-graduate"
-files = ["content/00-abstract.md", "content/01-introduction.md", "content/02-method.md", "content/09-acknowledgements.md"]
+files = ["content/00-abstract.md", "content/00-contents.md", "content/01-introduction.md", "content/02-method.md", "content/09-acknowledgements.md"]
 bibliography = "refs.bib"
 mode = "draft"
 output = "thesis"

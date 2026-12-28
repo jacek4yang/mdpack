@@ -272,11 +272,11 @@ fn arg(n: &Node, out: &mut String) {
     node(n, out);
 }
 
-/// A script: Typst drops the outer parentheses.
+/// A script given as a named argument of `attach`. Parentheses there are
+/// drawn (only `x_(...)` drops them), and the argument needs none: commas
+/// and semicolons inside are escaped already.
 fn group(n: &Node, out: &mut String) {
-    out.push('(');
     node(n, out);
-    out.push(')');
 }
 
 fn attachments(sub: Option<&Node>, sup: Option<&Node>, b: &str, t: &str, out: &mut String) {

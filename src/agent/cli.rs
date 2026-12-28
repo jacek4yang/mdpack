@@ -176,6 +176,53 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("course", "course submission checks: course check DIR"),
 ];
 
+/// Options of each command, shown by `--help`.
+const OPTIONS: &[(&str, &str)] = &[
+    ("capabilities", "Takes no options.\n\n"),
+    (
+        "schema",
+        "Arguments:\n    NAME              patch | result | project | template | ...; --list names them all\n\n",
+    ),
+    (
+        "init",
+        "Options:\n    --template ID     report | xidian-cyber-survey | xidian-graduate\n    --force           write into a directory that is not empty (never overwrites a file)\n\n",
+    ),
+    (
+        "check",
+        "Arguments:\n    DIR               project directory with mdpack.toml (default .)\nOptions:\n    --final | --draft | --mode final|draft   final turns placeholders into errors\n    --no-layout       skip the PDF layout pass (faster, fewer checks)\n    --out-dir DIR     where build outputs would go (default DIR/out)\n\n",
+    ),
+    (
+        "build",
+        "Arguments:\n    DIR               project directory with mdpack.toml (default .)\nOptions:\n    --emit docx,pdf   formats to write (default both)\n    --final | --draft | --mode final|draft\n    --out-dir DIR     default DIR/out; a placement map and build.json go to OUT/.mdpack\n\n",
+    ),
+    (
+        "preview",
+        "Arguments:\n    DIR               project directory\nOptions:\n    --pages 1,3-4     pages to render (default 1)\n    --scale N         pixels per point (default 2)\n    --out-dir DIR     where PNGs and placement.json go\n\n",
+    ),
+    (
+        "explain",
+        "Arguments:\n    DIR               project directory\nOptions:\n    --id ID           semantic id, e.g. cover.core_paper.title; shows field, style and inherited values\n\n",
+    ),
+    (
+        "query",
+        "Arguments:\n    FILE.docx\nOptions:\n    --selector SEL    key=value pairs joined by ';', JSON, or an xpath starting with /\n                      keys: part, xpath, role, id, label, bookmark, style, text, text~, text^, text$,\n                      heading, under, table, cell, section; e.g. \"role=cover.core_paper.title\"\n    --explain         add inherited and direct formatting of each match\n    --xml             add the matched XML\n    --parts           list package parts instead\n    --part NAME       limit to one part (default the main document)\n\n",
+    ),
+    (
+        "patch",
+        "Arguments:\n    FILE.docx\nOptions:\n    --plan PLAN.json  patch plan (schema mdpack.patch/1); - reads stdin\n    --dry-run         check and show the diff, write nothing\n    -o, --output OUT  write the patched copy here (atomic, never in place)\n    --force           replace OUT if it exists\n\n",
+    ),
+    ("diff", "Arguments:\n    A.docx B.docx     parts added, removed and changed, with changed elements\n\n"),
+    ("validate", "Arguments:\n    FILE.docx         package, relationships, XML, ids and fields\n\n"),
+    (
+        "diagram",
+        "Arguments:\n    FILE | -          diagram source; - reads stdin\nOptions:\n    --lang mermaid|flow|sequence|svg   default from the extension, else mermaid\n    -o, --output PATH write the drawing (no clobber without --force)\n    --format svg|png\n    --expect-label T  fail unless a drawn label reads T (repeatable)\n    --expect-edge A->B  fail unless an edge joins A and B (repeatable)\n\n",
+    ),
+    (
+        "course",
+        "Usage:\n    course check DIR                 sections, counts by scope, evidence, cover and recording\n    course check --cues CUES.toml    timing of a recording plan alone\n    course check --video FILE.mp4    duration, size and tracks of a recording\nOptions:\n    --max-seconds N   recording limit (default 180)\n    --final | --draft | --mode final|draft\n\n",
+    ),
+];
+
 pub fn is_agent_command(name: &str) -> bool {
     COMMANDS.iter().any(|(n, _)| *n == name)
 }
@@ -216,8 +263,9 @@ pub fn run(name: &str, raw: Vec<OsString>) -> ExitCode {
 
 fn help(name: &str) -> String {
     let line = COMMANDS.iter().find(|(n, _)| *n == name).map_or("", |(_, d)| d);
+    let own = OPTIONS.iter().find(|(n, _)| *n == name).map_or("", |(_, o)| o);
     format!(
-        "mdpack {name}: {line}\n\nCommon options:\n    --json            print one JSON result (schema mdpack.result/1) on stdout\n    --compact         single-line JSON\n    --severity LEVEL  keep diagnostics at or above error|warning|unverified|review|info\n    --code PREFIX     keep diagnostics whose code starts with PREFIX (comma list)\n    --limit N --offset N   page through diagnostics\n\nSee `mdpack capabilities --json` and docs/agent-quickstart.md.\nEXIT STATUS: 0 ok, 1 failed or errors found, 2 wrong usage, 4 patch plan rejected"
+        "mdpack {name}: {line}\n\n{own}Common options:\n    --json            print one JSON result (schema mdpack.result/1) on stdout\n    --compact         single-line JSON\n    --severity LEVEL  keep diagnostics at or above error|warning|unverified|review|info\n    --code PREFIX     keep diagnostics whose code starts with PREFIX (comma list)\n    --limit N --offset N   page through diagnostics\n\nSee `mdpack capabilities --json` and docs/agent-quickstart.md.\nEXIT STATUS: 0 ok, 1 failed or errors found, 2 wrong usage, 4 patch plan rejected"
     )
 }
 

@@ -1,6 +1,8 @@
 # mdpack template language 1: graduate thesis profile (separate from the course survey).
-# Order of the document: components, "toc" and "body".
-front = ["cover", "declaration", "toc", "body"]
+# Order of the document: components, "toc" and "body". The contents stand in
+# the body after the abstracts (content/00-contents.md holds [TOC]); front
+# matter runs in roman page numbers up to them.
+front = ["cover", "declaration", "body"]
 
 [template]
 id = "xidian-graduate"

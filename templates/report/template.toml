@@ -74,7 +74,8 @@ separator = "-"
 
 [bibliography]
 style = "gbt7714-2015-numeric"
-heading = "参考文献"
+# Empty: 参考文献 for a Chinese document, References otherwise.
+heading = ""
 
 [config.heading]
 title_from_h1 = false
