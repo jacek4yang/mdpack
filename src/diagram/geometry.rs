@@ -117,6 +117,63 @@ pub fn measure(markup: &str) -> Result<Geometry, String> {
     Ok(Geometry { family, width, height, elements, labels })
 }
 
+/// Some layouts put a label partly past the edge of the drawing (the top tick
+/// of a chart axis). The drawing would cut it, so the canvas grows to hold every
+/// label, with a little margin. `None` when everything already fits, or when
+/// the root's view box is not drawn at its own size.
+pub fn contain_labels(markup: &str) -> Option<String> {
+    const MARGIN: f32 = 2.0;
+    let g = measure(markup).ok()?;
+    if !g.labels.iter().any(|l| l.outside) {
+        return None;
+    }
+    let start = markup.find("<svg")?;
+    let end = start + markup[start..].find('>')?;
+    let tag = &markup[start..end];
+    let vb_at = tag.find("viewBox=\"")? + "viewBox=\"".len();
+    let vb_end = vb_at + tag[vb_at..].find('"')?;
+    let vb: Vec<f32> = tag[vb_at..vb_end]
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.parse().ok())
+        .collect::<Option<_>>()?;
+    let [vx, vy, vw, vh] = vb[..] else { return None };
+    if (vw - g.width).abs() > 0.5 || (vh - g.height).abs() > 0.5 {
+        return None;
+    }
+    let (mut x0, mut y0, mut x1, mut y1) = (0f32, 0f32, g.width, g.height);
+    for l in &g.labels {
+        let [x, y, w, h] = l.bbox;
+        x0 = x0.min(x - MARGIN);
+        y0 = y0.min(y - MARGIN);
+        x1 = x1.max(x + w + MARGIN);
+        y1 = y1.max(y + h + MARGIN);
+    }
+    let fmt = |v: f32| {
+        let r = (v * 100.0).round() / 100.0;
+        if r.fract() == 0.0 { format!("{r:.0}") } else { format!("{r}") }
+    };
+    let (w, h) = (x1 - x0, y1 - y0);
+    let mut new_tag = format!(
+        "{}viewBox=\"{} {} {} {}\"{}",
+        &tag[..vb_at - "viewBox=\"".len()],
+        fmt(vx + x0),
+        fmt(vy + y0),
+        fmt(w),
+        fmt(h),
+        &tag[vb_end + 1..]
+    );
+    for (attr, old, new) in [("width", vw, w), ("height", vh, h)] {
+        let pat = format!(" {attr}=\"{}\"", fmt(old));
+        new_tag = new_tag.replacen(&pat, &format!(" {attr}=\"{}\"", fmt(new)), 1);
+    }
+    new_tag = new_tag.replacen(&format!("max-width:{}px", fmt(vw)), &format!("max-width:{}px", fmt(w)), 1);
+    let out = format!("{}{new_tag}{}", &markup[..start], &markup[end..]);
+    // Only keep the change when it did what it was for.
+    let after = measure(&out).ok()?;
+    (!after.labels.iter().any(|l| l.outside)).then_some(out)
+}
+
 /// Text sits in its shape: always across, and down to a third of a line,
 /// since the text box includes the font's ascent and descent.
 fn inside(t: Box4, s: Box4) -> bool {
@@ -277,5 +334,17 @@ mod tests {
         assert!(a.clipped, "{a:?}");
         let b = g.labels.iter().find(|l| l.text == "B").unwrap();
         assert!(!b.clipped && !b.outside, "{b:?}");
+    }
+
+    #[test]
+    fn labels_past_the_edge_grow_the_canvas() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 200 80" style="max-width:200px">
+<text x="10" y="4" font-size="14">10</text><text x="100" y="50" font-size="14">in</text></svg>"#;
+        assert!(measure(svg).unwrap().labels.iter().any(|l| l.outside));
+        let grown = contain_labels(svg).expect("grown");
+        let g = measure(&grown).unwrap();
+        assert!(g.labels.iter().all(|l| !l.outside), "{grown}");
+        assert!(g.height > 80.0 && grown.contains("max-width:"), "{grown}");
+        assert!(contain_labels(&grown).is_none());
     }
 }

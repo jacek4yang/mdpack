@@ -323,13 +323,20 @@ impl Envelope {
     pub fn print(&self, compact: bool) {
         let text = if compact { serde_json::to_string(self) } else { serde_json::to_string_pretty(self) };
         match text {
-            Ok(t) => println!("{t}"),
-            Err(e) => println!(
+            Ok(t) => say(&t),
+            Err(e) => say(&format!(
                 "{{\"schema\":\"{RESULT_SCHEMA}\",\"ok\":false,\"exit_code\":1,\"diagnostics\":[{{\"code\":\"internal.json\",\"severity\":\"error\",\"message\":{:?}}}]}}",
                 e.to_string()
-            ),
+            )),
         }
     }
+}
+
+/// One line on stdout. A reader that closed the pipe (`| head`) is not an error.
+pub fn say(line: &str) {
+    use std::io::Write;
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{line}");
 }
 
 /// Serialize anything for the `data` field; serialization of our own types cannot fail.

@@ -47,6 +47,7 @@ fn render(renderer: &Renderer, source: &str, cfg: &Config) -> Result<(Picture, S
         picture::from_svg(markup.as_bytes(), None).map(|p| (p, markup)).map_err(|e| (e, None))
     };
 
+    let draw = |markup: String| draw(super::geometry::contain_labels(&markup).unwrap_or(markup));
     let natural = draw(svg(LayoutAdaptation::None).map_err(|e| failure(&e, source))?)?;
     let width = |p: &Picture| f64::from(p.width) / 0.75;
     if width(&natural.0) * MIN_SCALE <= text_width {

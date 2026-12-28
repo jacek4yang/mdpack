@@ -239,7 +239,7 @@ pub fn run(name: &str, raw: Vec<OsString>) -> ExitCode {
         }
     };
     if args.flag("help") || args.flag("h") {
-        println!("{}", help(name));
+        super::say(&help(name));
         return ExitCode::SUCCESS;
     }
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| dispatch(name, &args)));
@@ -335,10 +335,10 @@ fn rank(s: Severity) -> u8 {
 fn human(e: &Envelope) {
     let t = &e.tally;
     let state = if e.ok { "ok" } else { "failed" };
-    println!(
+    super::say(&format!(
         "mdpack {}: {state} ({} errors, {} warnings, {} unverified, {} for review)",
         e.command, t.errors, t.warnings, t.unverified, t.review
-    );
+    ));
     for d in &e.diagnostics {
         let sev = format!("{:?}", d.severity).to_lowercase();
         let place = match (&d.source, d.page) {
@@ -346,17 +346,17 @@ fn human(e: &Envelope) {
             (None, Some(p)) => format!(" [page {p}]"),
             _ => String::new(),
         };
-        println!("  {sev:<10} {}{place}: {}", d.code, d.message);
+        super::say(&format!("  {sev:<10} {}{place}: {}", d.code, d.message));
         if let Some(r) = &d.repair
             && !r.description.is_empty()
         {
-            println!("             fix: {}", r.description);
+            super::say(&format!("             fix: {}", r.description));
         }
     }
     if let Some(outs) = e.data.get("outputs").and_then(Value::as_array) {
         for o in outs {
             if let Some(p) = o.get("path").and_then(Value::as_str) {
-                println!("  wrote {p}");
+                super::say(&format!("  wrote {p}"));
             }
         }
     }

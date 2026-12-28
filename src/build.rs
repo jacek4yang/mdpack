@@ -293,6 +293,38 @@ impl Prepared {
 
 /// Builds the requested outputs. Returns the envelope data and diagnostics;
 /// the error is for problems that stopped the build before any output.
+/// Both writers read the same Markdown and may report the same thing about
+/// it (an unsupported tag, a diagram kept as code). One finding is listed once,
+/// naming every writer that met it.
+fn merge_repeats(diagnostics: &mut Vec<Diagnostic>) {
+    let key = |d: &Diagnostic| {
+        (
+            d.severity,
+            d.message.clone(),
+            d.source.as_ref().map(|s| (s.file.clone(), s.line)),
+            d.id.clone(),
+            d.page,
+        )
+    };
+    let mut seen: Vec<(_, usize)> = Vec::new();
+    let mut out: Vec<Diagnostic> = Vec::with_capacity(diagnostics.len());
+    for d in diagnostics.drain(..) {
+        let k = key(&d);
+        if let Some((_, i)) = seen.iter().find(|(s, _)| *s == k) {
+            let first = &mut out[*i];
+            for p in d.provenance {
+                if !first.provenance.contains(&p) {
+                    first.provenance.push(p);
+                }
+            }
+            continue;
+        }
+        seen.push((k, out.len()));
+        out.push(d);
+    }
+    *diagnostics = out;
+}
+
 pub fn build(dir: &Path, options: &Options) -> Result<(Value, Vec<Diagnostic>, bool), Diagnostic> {
     let started = std::time::Instant::now();
     let prep = prepare(dir, options.mode)?;
@@ -436,6 +468,7 @@ pub fn build(dir: &Path, options: &Options) -> Result<(Value, Vec<Diagnostic>, b
     fs::write(&side_path, serde_json::to_vec_pretty(&sidecar).unwrap_or_default())
         .map_err(|e| Diagnostic::error("build.sidecar", format!("{}: {e}", side_path.display())))?;
 
+    merge_repeats(&mut diagnostics);
     let ok =
         !diagnostics.iter().any(|d| d.severity == Severity::Error) && outputs.len() == options.emit.len();
     let data = json!({

@@ -33,3 +33,25 @@ See the README for limitations, supported formats and reproducible build instruc
   contents on its own page, fixed line height.
 - Formulas with an unmatched bracket such as `[a,b)` are written so that LibreOffice keeps them.
 - Verified with LibreOffice 24.2 edit-and-save cycles on a long Chinese thesis; Word and WPS round trips not yet tested.
+
+## Agent-first projects (branch dev/agent-first, on top of 1.2.0-dev)
+
+- Projects (`mdpack.toml`) with `init`, `check`, `build`, `preview` and `explain`: several Markdown files, a template,
+  BibTeX references in GB/T 7714-2015 order, one numbering for figures, tables, equations and sections shared by the
+  DOCX, the PDF and `build.json`, a source map, a placement map, reproducible outputs and a final mode that refuses
+  placeholders.
+- An in-process PDF (Typst 0.15) next to the DOCX, with page labels, roman front matter, PNG previews, font
+  inventory and layout checks (overflow, margins, blank pages, stranded headings, orphan captions, tiny text).
+- Templates as declarative TOML: `report`, `xidian-cyber-survey` and `xidian-graduate` (unverified); semantic ids for
+  every component paragraph; per-project style overrides.
+- DOCX `query`, `patch` (typed properties and raw XML, dry run, base hash, preconditions, verification, atomic,
+  copy-on-write for shared headers), `diff` and `validate`, for any DOCX.
+- `diagram`: twenty Mermaid families plus flow and sequence, measured; labels a layout puts past the edge now
+  enlarge the drawing instead of being cut, in documents too.
+- `course check`: section roles, counts by scope, evidence as recorded, recording plan and MP4 facts; never certifies.
+- One JSON envelope (`mdpack.result/1`) for every agent command, with schemas, capabilities and per-command help.
+- PDF writer fixes found on the Typora sample: task boxes and footnote numbers stay with their text, a footnote cited
+  twice keeps one number, callouts show their kind. Repeated findings from the two writers are listed once.
+- A Rust acceptance suite (`cargo test --release --locked --test acceptance`) and a checked-in agent repair example.
+- Unchanged: `pack`, `docx`, `--portable`, `unpack` and its options, `inspect --json`, `strip`, exit codes and
+  every package format written before.

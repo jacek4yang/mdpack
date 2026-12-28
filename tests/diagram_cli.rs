@@ -156,3 +156,13 @@ fn ten_families_draw_and_fit() {
         assert!(codes(&v).iter().any(|c| c == want), "{name}: {:?}", codes(&v));
     }
 }
+
+#[test]
+fn axis_labels_past_the_edge_grow_the_drawing() {
+    // Merman puts the top tick of a chart axis half above the canvas; the
+    // drawing grows instead of cutting the label.
+    let v = run(&["diagram", "tests/diagrams/axis-edge.mmd", "--json"], None, &here());
+    assert_eq!(v["exit_code"], 0, "{v}");
+    assert_eq!(v["data"]["counts"]["outside"], 0, "{v}");
+    assert!(v["data"]["canvas"]["height"].as_f64().unwrap() > 500.0, "{v}");
+}

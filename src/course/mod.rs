@@ -1111,12 +1111,17 @@ fn camera_report(
 // ---------------------------------------------------------------------------
 // The `course` command
 
-/// `mdpack course [DIR] [--out-dir OUT] --json`: the course report alone.
+/// `mdpack course [check] [DIR] [--out-dir OUT] --json`: the course report alone.
 /// `mdpack course --video FILE [--max-seconds 180] --json`: one recording.
 /// `mdpack course --cues FILE [--max-seconds 180] --json`: one cue plan.
 pub fn run(a: &Args) -> Result<Envelope, Failure> {
     a.known(&["video", "cues", "max-seconds", "out-dir", "mode", "final", "draft"])
         .map_err(Failure::Usage)?;
+    // `course check DIR` and `course DIR` are the same command.
+    let positional: &[String] = match a.positional.split_first() {
+        Some((first, rest)) if first == "check" => rest,
+        _ => &a.positional,
+    };
     let max = match a.get("max-seconds") {
         Some(v) => v
             .parse::<f64>()
@@ -1127,7 +1132,7 @@ pub fn run(a: &Args) -> Result<Envelope, Failure> {
     };
     let limit_ms = (max * 1000.0).round() as u64;
     if a.get("video").is_some() || a.get("cues").is_some() {
-        if !a.positional.is_empty() {
+        if !positional.is_empty() {
             return Err(Failure::Usage("give a project directory or --video/--cues, not both".into()));
         }
         let mut d = Vec::new();
@@ -1153,10 +1158,10 @@ pub fn run(a: &Args) -> Result<Envelope, Failure> {
         let e = Envelope::new("course", data, d);
         return Ok(if e.tally.errors > 0 { e.with_exit(exit::FAILED) } else { e });
     }
-    if a.positional.len() > 1 {
+    if positional.len() > 1 {
         return Err(Failure::Usage("expected one project directory".into()));
     }
-    let dir = PathBuf::from(a.positional.first().map_or(".", String::as_str));
+    let dir = PathBuf::from(positional.first().map_or(".", String::as_str));
     let mode = match (a.flag("final"), a.flag("draft"), a.get("mode")) {
         (true, _, _) | (_, _, Some("final")) => Some(Mode::Final),
         (_, true, _) | (_, _, Some("draft")) => Some(Mode::Draft),

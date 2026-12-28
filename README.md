@@ -13,6 +13,17 @@ mdpack docx note.md     # note.docx: an editable Word document in a restrained C
 One native binary, written in Rust. No Pandoc, Python, Node.js, LaTeX or Office installation is needed, and
 nothing is downloaded or uploaded.
 
+For agents and for multi-file documents, the same binary builds a project to DOCX and PDF from a template, edits
+existing DOCX files under guard, and answers every command with one JSON object:
+
+```
+mdpack init --template report "my report" --json     # also xidian-cyber-survey, xidian-graduate
+mdpack build "my report" --emit docx,pdf --json      # out/*.docx, out/*.pdf, a placement map and a source map
+mdpack patch in.docx --plan plan.json -o out.docx --json   # atomic; untouched parts stay byte-identical
+```
+
+See [Projects and agents](#projects-and-agents).
+
 ## Build
 
 Rust 1.95 or later.
@@ -96,8 +107,9 @@ pages, with repeated table heads.
 
 For theses, `heading.numbering = "chapter"` numbers headings `第1章`, `1.1`, `1.1.1` (headings already numbered by
 hand keep their numbers), `page.roman_front_matter = true` counts the abstract and contents i, ii, iii and restarts the
-body at 1, `toc.new_page = true` gives the contents pages of their own, and `paragraph.line_height = 20` sets a fixed
-20 pt line instead of a multiple. `examples/styles/thesis.toml` uses all four.
+body at 1, `toc.new_page = true` gives the contents pages of their own, and `paragraph.line_height = 20` sets a 20 pt
+line instead of a multiple: at least 20 pt by default, so taller content can grow the line, or exactly 20 pt (Word's
+fixed line spacing) with `paragraph.line_rule = "exact"`. `examples/styles/thesis.toml` uses all of these.
 
 A single `# Title` at the top becomes the document title and the remaining headings move up one level
 (`title_from_h1 = false` turns this off).
@@ -180,6 +192,47 @@ cargo bench           # `cargo bench -- 50` for 50 MB inputs
 
 `examples/` holds the test documents, `samples/` what mdpack makes of them. All figures in the example paper are invented.
 
+## Projects and agents
+
+`mdpack capabilities --json` and `mdpack <command> --help` describe everything below; the guides are
+[docs/agent-quickstart.md](docs/agent-quickstart.md), [docs/templates.md](docs/templates.md),
+[docs/migration.md](docs/migration.md) and [docs/compatibility.md](docs/compatibility.md).
+
+* **Projects:** `mdpack.toml` names a template, the Markdown files in order, a BibTeX file and the template's fields.
+  `check` diagnoses without writing; `build` writes the DOCX and the PDF atomically, reproducibly (same bytes wherever
+  the project lives) and offline; `--final` turns `[[TODO: ...]]` placeholders into errors and publishes nothing
+  while any remain. `preview` renders PDF pages to PNG. `explain --id` shows which field, style and override produce
+  an element.
+* **Cross-references:** `@fig:x`, `@tbl:x`, `@eq:x`, `@sec:x` and `[@key]` get one number each, used in captions,
+  references, Word bookmarks and fields, the PDF and `out/.mdpack/build.json`. A mistyped label names the nearest
+  defined one.
+* **Templates:** `report` (any technical or design report), `xidian-cyber-survey` (the individual cybersecurity survey,
+  one-page cover, recording plan, counts) and `xidian-graduate` (thesis structure, marked unverified). Templates are
+  declarative TOML; they run no code.
+* **PDF:** typeset in-process with Typst. Fonts come from the system and from directories the project declares
+  (`project.fonts`); `project.font_profile = "portable"` uses only bundled and declared fonts and `"strict"` fails on any
+  substitution, which is otherwise reported.
+  `out/.mdpack/<name>.placement.json` gives the page and box of every labelled element.
+* **DOCX editing:** `query` with semantic selectors (`role=cover.*`, `label=fig:x`, `heading=...`), `patch` with typed
+  properties or raw XML, `--dry-run`, a base hash and pre- and post-conditions; `diff` proves what changed and
+  `validate` checks the package. A rejected plan writes nothing (exit code 4).
+* **Diagrams:** `mdpack diagram` draws one Mermaid, flow or sequence diagram and reports every node, edge and label
+  box, failing on clipped text.
+* **Course checks:** `mdpack course check` reports sections, counts by scope, evidence as recorded and the recording
+  plan; it never certifies, submits or uploads anything.
+
+Every `--json` command prints one `mdpack.result/1` object: `ok`, `exit_code`, `data`, and `diagnostics` with a code,
+severity, the rule behind it, expected and observed values, the source file and line, the page and box where
+measured, and a repair hint. Exit codes: 0 ok, 1 failed, 2 usage, 4 rejected plan.
+
+To replay the whole workflow on the release binary, offline, with an empty `PATH`:
+
+```sh
+cargo test --release --locked --test acceptance
+```
+
+`examples/agent/` holds a project with two defects and the steps an agent takes to fix it.
+
 ## Portable DOCX and round trips (development branch)
 
 One standard `.docx` file can carry a whole Markdown project: you edit it in Word, WPS or LibreOffice, recover the
@@ -261,6 +314,15 @@ are reported and never fetched, and XML with a document type declaration is refu
 against its recorded digest before anything is extracted.
 
 ### Known limits
+* PDF: when the body font has no bold face (WenQuanYi, for one), bold is synthesised and reported. A display equation
+  block takes one number; several `\label`s in it give one number and a `math.row_labels` warning. Class diagram
+  member rows are not tied to their box, so one touching the box edge is not reported.
+* Project builds do not embed the Markdown in the DOCX; `unpack` reconstructs a built DOCX best effort. Use
+  `mdpack docx --portable` for an exact round trip.
+* `out/.mdpack/` holds the layout source and sidecars, which can include cover details; it is never part of the
+  submission set and should not be shared.
+* The `xidian-graduate` template follows a generic thesis structure and is not verified against the school's rules.
+* DOCX page placement is `unverified`: Word lays the document out itself. The PDF placement is measured.
 
 * LibreOffice 24.2 loses formulas containing an unmatched bracket such as `[a,b)` when they are written as plain
   characters. mdpack writes such brackets as a delimiter pair in the copy LibreOffice reads, which it keeps; if a file

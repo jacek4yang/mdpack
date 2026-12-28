@@ -14,7 +14,9 @@ use std::path::Path;
 
 use crate::assets::{Resolver, Target};
 use crate::config::{Config, HeadingNumbering, Label, Lang, LineRule};
-use crate::markdown::ast::{Align, Block, BlockKind, Cell, Image, Inline, InlineStyle, Length, List, Table};
+use crate::markdown::ast::{
+    Alert, Align, Block, BlockKind, Cell, Image, Inline, InlineStyle, Length, List, Table,
+};
 use crate::markdown::{normalize, outline, parse};
 use crate::math::MathContext;
 use crate::picture::{self, Bytes, Picture};
@@ -84,6 +86,8 @@ struct Writer<'a> {
     resolver: Resolver,
     labels: BTreeSet<String>,
     notes: HashMap<String, Vec<Block<'a>>>,
+    /// Footnotes already placed, by lower-cased label, with their Typst label.
+    noted: HashMap<String, String>,
     heading_numbers: std::vec::IntoIter<Option<String>>,
     picture_cache: HashMap<String, Option<(String, f32, f32)>>,
     line_of: Vec<usize>,
@@ -190,6 +194,7 @@ pub fn write(input: &Input<'_>) -> Written {
         ),
         labels,
         notes: HashMap::new(),
+        noted: HashMap::new(),
         heading_numbers: numbers.into_iter(),
         picture_cache: HashMap::new(),
         line_of: line_starts(input.markdown),
@@ -710,12 +715,27 @@ impl<'a> Writer<'a> {
                     let _ = top;
                 }
             }
-            BlockKind::Quote { blocks, .. } => {
+            BlockKind::Quote { alert, blocks } => {
                 let _ = write!(
                     self.out,
                     "#block(inset: (left: 1em), stroke: (left: 1.5pt + {}))[",
                     color(&self.cfg.color.rule)
                 );
+                // A callout's kind, in the document's language, as in the DOCX.
+                if let Some(alert) = alert {
+                    let label = self.cfg.label(match alert {
+                        Alert::Note => Label::Note,
+                        Alert::Tip => Label::Tip,
+                        Alert::Important => Label::Important,
+                        Alert::Warning => Label::Warning,
+                        Alert::Caution => Label::Caution,
+                    });
+                    let _ = write!(
+                        self.out,
+                        "#block(sticky: true)[#set par(first-line-indent: 0pt); #strong[#{}]]\n\n",
+                        lit(label)
+                    );
+                }
                 self.blocks(blocks, line);
                 self.out.push(']');
             }
@@ -769,6 +789,25 @@ impl<'a> Writer<'a> {
         }
     }
 
+    /// Blocks whose first paragraph continues the text before it, such as the
+    /// box of a task item or the number of a footnote. A `#par` there would
+    /// start a paragraph of its own and leave the marker on a line by itself.
+    fn run_in_blocks(&mut self, blocks: &[Block<'a>], line: usize) {
+        match blocks.split_first() {
+            Some((first, rest)) if matches!(&first.kind, BlockKind::Paragraph(c) if !is_caption(c) && standalone_image(c).is_none()) =>
+            {
+                if let BlockKind::Paragraph(content) = &first.kind {
+                    self.inlines(content, line);
+                }
+                for b in rest {
+                    self.out.push_str("\n\n");
+                    self.block(b, line, false);
+                }
+            }
+            _ => self.blocks(blocks, line),
+        }
+    }
+
     fn blocks(&mut self, blocks: &[Block<'a>], line: usize) {
         for (i, b) in blocks.iter().enumerate() {
             if i > 0 {
@@ -806,7 +845,7 @@ impl<'a> Writer<'a> {
             if let Some(done) = item.task {
                 self.out.push_str(if done { "#\"\u{2611} \"" } else { "#\"\u{2610} \"" });
             }
-            self.blocks(&item.blocks, line);
+            self.run_in_blocks(&item.blocks, line);
             self.out.push(']');
         }
         self.out.push(')');
@@ -969,9 +1008,22 @@ impl<'a> Writer<'a> {
                 let blocks = self.notes.get(&label.to_lowercase()).cloned();
                 match blocks {
                     Some(b) => {
-                        self.out.push_str("#footnote[");
-                        self.blocks(&b, line);
-                        self.out.push(']');
+                        let key = label.to_lowercase();
+                        if let Some(name) = self.noted.get(&key) {
+                            // The same note again: its number, not a second copy.
+                            let _ = write!(self.out, "#footnote(<{name}>)");
+                        } else {
+                            self.out.push_str("#footnote[");
+                            self.run_in_blocks(&b, line);
+                            self.out.push(']');
+                            // A heading is drawn twice (in the contents too), so
+                            // a note there stays unlabelled.
+                            if !self.in_heading {
+                                let name = format!("mdp-fn{}", self.noted.len() + 1);
+                                let _ = write!(self.out, "<{name}>");
+                                self.noted.insert(key, name);
+                            }
+                        }
                     }
                     None => {
                         self.out.push('#');

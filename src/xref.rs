@@ -333,6 +333,42 @@ fn appendix(text: &str) -> bool {
 
 /// Resolves labels and references. `bib_keys` are the keys of the
 /// bibliography; citations of other keys are errors.
+/// The defined label of the same kind closest to a mistyped one, when it is
+/// close enough to be a typo (at most two edits, and fewer than half the name).
+fn nearest_label<T>(label: &str, targets: &BTreeMap<String, T>) -> Option<String> {
+    let prefix = label.split_once(':').map(|(p, _)| p)?;
+    targets
+        .keys()
+        .filter(|k| k.split_once(':').is_some_and(|(p, _)| p == prefix))
+        .map(|k| (edits(label, k), k))
+        .filter(|(d, k)| *d <= 2 && *d * 2 < k.chars().count().saturating_sub(prefix.len() + 1).max(1))
+        .min()
+        .map(|(_, k)| k.clone())
+}
+
+/// Levenshtein distance by characters, with an adjacent swap counted as one edit.
+fn edits(a: &str, b: &str) -> usize {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let mut d = vec![vec![0usize; b.len() + 1]; a.len() + 1];
+    for (i, row) in d.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    for (j, cell) in d[0].iter_mut().enumerate() {
+        *cell = j;
+    }
+    for i in 1..=a.len() {
+        for j in 1..=b.len() {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            let mut v = (d[i - 1][j] + 1).min(d[i][j - 1] + 1).min(d[i - 1][j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                v = v.min(d[i - 2][j - 2] + 1);
+            }
+            d[i][j] = v;
+        }
+    }
+    d[a.len()][b.len()]
+}
+
 pub fn resolve(source: &str, scheme: &Scheme, bib_keys: &[String]) -> Resolved {
     let lines: Vec<&str> = source.split('\n').collect();
     let kinds = classify(&lines);
@@ -810,15 +846,24 @@ fn references(
                     }
                     None => {
                         let _ = kind;
-                        res.problems.push((
-                                n,
-                                Diagnostic::error("xref.missing_label", format!("reference to undefined label {label}"))
-                                    .id(label)
-                                    .repair(
-                                        format!("Define {label} or correct the reference; nothing is numbered until it exists."),
-                                        "source",
-                                    ),
-                            ));
+                        let near = nearest_label(label, targets);
+                        let mut d = Diagnostic::error(
+                            "xref.missing_label",
+                            format!("reference to undefined label {label}"),
+                        )
+                        .id(label)
+                        .observed(label);
+                        d = match &near {
+                            Some(near) => d.expected(near.as_str()).repair(
+                                format!("Did you mean {near}? Change the reference to @{near}, or define {label}."),
+                                "source",
+                            ),
+                            None => d.repair(
+                                format!("Define {label} or correct the reference; nothing is numbered until it exists."),
+                                "source",
+                            ),
+                        };
+                        res.problems.push((n, d));
                         res.references.push(Reference { label: label.to_owned(), line: n, resolved: false });
                         let _ = write!(out, "**??{}**", escape_md(label));
                     }
@@ -912,6 +957,19 @@ fn citation(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mistyped_label_suggests_the_near_one() {
+        let mut t = BTreeMap::new();
+        for l in ["eq:memory", "eq:cost", "fig:memory"] {
+            t.insert(l.to_owned(), ());
+        }
+        assert_eq!(nearest_label("eq:memroy", &t).as_deref(), Some("eq:memory"));
+        assert_eq!(nearest_label("eq:cots", &t).as_deref(), Some("eq:cost"));
+        assert_eq!(nearest_label("eq:missing", &t), None);
+        assert_eq!(nearest_label("tbl:memory", &t), None);
+        assert_eq!(nearest_label("eq:co", &t), None);
+    }
 
     #[test]
     fn numbers_and_references_resolve_forward() {

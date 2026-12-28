@@ -1,10 +1,10 @@
 # Submission checklist (kept out of the submission set)
 
-Course requirements as relayed in the brief:
+Course requirement as relayed, word for word:
 
-- Individual survey of about 3000 Chinese characters.
-- Personal video of at most 3 minutes.
-- Submit the PDF and an MP4 (720p or 1080p) on the Xidian learning platform before January 17, 2027.
+> The assignment is an individual cybersecurity technology survey, generally no more than 3,000 Chinese characters, plus a personal video of at most three minutes. The student submits the report as PDF and the video as MP4, 720p or 1080p, through the Xidian learning platform before January 17, 2027.
+
+No exact platform cutoff is assumed; check the platform itself.
 
 mdpack checks what it can measure (`mdpack check . --json`). A person still has to confirm:
 

@@ -9,14 +9,14 @@ language = 1
 extends = "report"
 kind = "survey"
 title = "Xidian University cybersecurity course survey"
-description = "Individual survey of a 2026 CCF-A main-conference paper: one-page cover with the core paper block, survey structure checks, a guidance budget of about 3000 Chinese characters and a recording checklist for a personal video of at most 3 minutes."
+description = "Individual survey of a 2026 CCF-A main-conference paper: one-page cover with the core paper block, survey structure checks, a guidance budget of 3,000 Chinese characters (the course says generally no more than that) and a recording checklist for a personal video of at most three minutes."
 provenance = [
-  "Course requirements as relayed in the assignment brief (December 2026): individual survey of about 3000 Chinese characters plus a personal video of at most 3 minutes; PDF and MP4 (720p or 1080p) submitted on the Xidian learning platform before January 17, 2027.",
+  "Course requirement as relayed in the assignment brief (December 2026): The assignment is an individual cybersecurity technology survey, generally no more than 3,000 Chinese characters, plus a personal video of at most three minutes. The student submits the report as PDF and the video as MP4, 720p or 1080p, through the Xidian learning platform before January 17, 2027.",
   "GB/T 7714-2015 numeric references, implemented by mdpack (style version 1).",
 ]
 unverified = [
   "Cover layout, fonts and sizes are an mdpack proposal; the course gave no layout.",
-  "Whether the 3000-character figure is a limit or guidance, and which text counts, is not stated; mdpack treats it as guidance on body prose.",
+  "Whether the 3,000-character figure is a limit or guidance, and which text counts, is not stated; mdpack treats it as guidance on body prose.",
   "Eligibility of a paper (2026 acceptance, full or regular paper, main track, CCF A) can only be confirmed by a person from the records you supply.",
 ]
 
@@ -251,10 +251,9 @@ excluded_from_count = true
 
 [checks]
 min_references = 1
+# The course requirement as relayed, word for word. No exact platform cutoff is assumed.
 brief = [
-  "Individual survey of about 3000 Chinese characters.",
-  "Personal video of at most 3 minutes.",
-  "Submit the PDF and an MP4 (720p or 1080p) on the Xidian learning platform before January 17, 2027.",
+  "The assignment is an individual cybersecurity technology survey, generally no more than 3,000 Chinese characters, plus a personal video of at most three minutes. The student submits the report as PDF and the video as MP4, 720p or 1080p, through the Xidian learning platform before January 17, 2027.",
 ]
 
 review = [

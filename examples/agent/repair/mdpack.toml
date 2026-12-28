@@ -1,0 +1,12 @@
+# Agent repair example: two defects on purpose, see examples/agent/README.md. Synthetic; no real people or data.
+[project]
+template = "report"
+files = ["content/01-overview.md", "content/02-design.md", "content/03-evaluation.md"]
+bibliography = "refs.bib"
+mode = "final"
+output = "design"
+
+[meta]
+title = "Design of a Small Document Pipeline"
+author = "Example Author"
+date = "2026-12-01"
