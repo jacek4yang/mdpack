@@ -52,6 +52,8 @@ See the README for limitations, supported formats and reproducible build instruc
 - One JSON envelope (`mdpack.result/1`) for every agent command, with schemas, capabilities and per-command help.
 - PDF writer fixes found on the Typora sample: task boxes and footnote numbers stay with their text, a footnote cited
   twice keeps one number, callouts show their kind. Repeated findings from the two writers are listed once.
+- Bold Chinese in the PDF when the family has no bold face (SimHei, WenQuanYi): a thin outline, as Word does,
+  reported as `font.synthetic_bold`. The lean builds (`--no-default-features`, `--features diagrams`) compile again.
 - A Rust acceptance suite (`cargo test --release --locked --test acceptance`) and a checked-in agent repair example.
 - Unchanged: `pack`, `docx`, `--portable`, `unpack` and its options, `inspect --json`, `strip`, exit codes and
   every package format written before.
