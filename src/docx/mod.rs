@@ -106,12 +106,43 @@ pub fn convert<W: Write + std::io::Seek>(
     w: W,
     diag: &mut Diagnostics,
 ) -> Result<(W, usize)> {
-    convert_inner(source, base_dir, cfg, modified, w, diag, None)
+    convert_inner(source, base_dir, cfg, modified, w, diag, None, &Extras::default())
+}
+
+/// What a project build adds around the converted Markdown.
+#[derive(Debug, Clone, Default)]
+pub struct Extras {
+    /// Block-level XML before the first block (a cover or title page).
+    pub prelude: String,
+    /// Additional `<w:style>` elements for `styles.xml`.
+    pub styles: String,
+    /// Document properties that would otherwise come from front matter.
+    pub title: Option<String>,
+    pub authors: Vec<String>,
+    /// The prelude ends a section of its own (a cover): page numbers start at 1 after it.
+    pub restart_numbering: bool,
+}
+
+/// Converts a resolved project source with a prelude and extra styles; block
+/// positions are recorded in `groups` (one private bookmark per block).
+#[allow(clippy::too_many_arguments)]
+pub fn convert_project<W: Write + std::io::Seek>(
+    source: &str,
+    base_dir: &Path,
+    cfg: Config,
+    modified: Option<SystemTime>,
+    w: W,
+    diag: &mut Diagnostics,
+    extras: &Extras,
+    groups: &mut Vec<SourceGroup>,
+) -> Result<(W, usize)> {
+    let mut notes = Vec::new();
+    convert_inner(source, base_dir, cfg, modified, w, diag, Some((groups, &mut notes)), extras)
 }
 
 /// Source position of a native block and its private bookmark (if rendered).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub(crate) struct SourceGroup {
+pub struct SourceGroup {
     pub start: usize,
     pub visible: bool,
     pub heading: Option<u8>,
@@ -130,7 +161,7 @@ pub(crate) fn convert_mapped<W: Write + std::io::Seek>(
     groups: &mut Vec<SourceGroup>,
     notes: &mut Vec<String>,
 ) -> Result<(W, usize)> {
-    convert_inner(source, base_dir, cfg, modified, w, diag, Some((groups, notes)))
+    convert_inner(source, base_dir, cfg, modified, w, diag, Some((groups, notes)), &Extras::default())
 }
 
 fn convert_inner<W: Write + std::io::Seek>(
@@ -141,6 +172,7 @@ fn convert_inner<W: Write + std::io::Seek>(
     w: W,
     diag: &mut Diagnostics,
     mapping: Option<(&mut Vec<SourceGroup>, &mut Vec<String>)>,
+    extras: &Extras,
 ) -> Result<(W, usize)> {
     let (groups, notes) = match mapping {
         Some((g, n)) => (Some(g), Some(n)),
@@ -154,16 +186,17 @@ fn convert_inner<W: Write + std::io::Seek>(
         Lang::En => false,
     };
     let front = outline.front_matter.clone().unwrap_or_default();
-    let info = DocInfo {
-        title: front
-            .title
-            .or_else(|| outline.headings.first().filter(|_| outline.leading_title).map(|h| h.text.clone())),
-        authors: front.authors,
-        date: front.date,
-        keywords: front.keywords,
-        summary: front.summary,
-        modified,
-    };
+    let info =
+        DocInfo {
+            title: extras.title.clone().or(front.title).or_else(|| {
+                outline.headings.first().filter(|_| outline.leading_title).map(|h| h.text.clone())
+            }),
+            authors: if extras.authors.is_empty() { front.authors } else { extras.authors.clone() },
+            date: front.date,
+            keywords: front.keywords,
+            summary: front.summary,
+            modified,
+        };
     let resolver = Resolver::new(base_dir, front.root_url.as_deref());
     let env =
         body::Env { cfg: &cfg, outline: &outline, source: &normalized, resolver: &resolver, info: &info };
@@ -171,6 +204,7 @@ fn convert_inner<W: Write + std::io::Seek>(
     let mut package = package::Package::begin(w, modified)?;
     let mut body = body::Body::new(env, diag);
     let mut out = String::with_capacity(CHUNK * 2);
+    out.push_str(&extras.prelude);
     body.begin(&mut out)?;
     let mut blocks = parse::blocks(&normalized.text, &cfg);
     if let Some(groups) = groups {
@@ -243,12 +277,12 @@ fn convert_inner<W: Write + std::io::Seek>(
     let pictures = parts.media.pictures.len();
     let w = package.finish(package::Parts {
         info: &info,
-        section: if parts.front_section {
+        section: if parts.front_section || extras.restart_numbering {
             page::section(&cfg, page::Numbers::Restart)
         } else {
             page::section_xml(&cfg)
         },
-        styles: styles::styles_xml(&cfg),
+        styles: with_styles(styles::styles_xml(&cfg), &extras.styles),
         settings: styles::settings_xml(&cfg, parts.has_toc),
         font_table: styles::font_table_xml(&cfg),
         numbering: parts.numbering.xml(&cfg),
@@ -260,6 +294,15 @@ fn convert_inner<W: Write + std::io::Seek>(
         media: parts.media,
     })?;
     Ok((w, pictures))
+}
+
+fn with_styles(mut xml: String, extra: &str) -> String {
+    if !extra.is_empty() {
+        if let Some(at) = xml.rfind("</w:styles>") {
+            xml.insert_str(at, extra);
+        }
+    }
+    xml
 }
 
 fn mapped_xml<W: Write + std::io::Seek>(

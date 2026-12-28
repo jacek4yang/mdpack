@@ -6,6 +6,8 @@
 //! targets are reported but never fetched, and XML with a document type
 //! declaration is refused (no entity expansion of any kind).
 
+pub mod agent;
+
 use std::collections::HashSet;
 use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};

@@ -1,0 +1,294 @@
+# mdpack template language 1: course survey profile.
+# Order of the document: components, "toc" and "body".
+front = ["cover", "toc", "body"]
+
+[template]
+id = "xidian-cyber-survey"
+version = "1.0.0"
+language = 1
+extends = "report"
+kind = "survey"
+title = "Xidian University cybersecurity course survey"
+description = "Individual survey of a 2026 CCF-A main-conference paper: one-page cover with the core paper block, survey structure checks, a guidance budget of about 3000 Chinese characters and a recording checklist for a personal video of at most 3 minutes."
+provenance = [
+  "Course requirements as relayed in the assignment brief (December 2026): individual survey of about 3000 Chinese characters plus a personal video of at most 3 minutes; PDF and MP4 (720p or 1080p) submitted on the Xidian learning platform before January 17, 2027.",
+  "GB/T 7714-2015 numeric references, implemented by mdpack (style version 1).",
+]
+unverified = [
+  "Cover layout, fonts and sizes are an mdpack proposal; the course gave no layout.",
+  "Whether the 3000-character figure is a limit or guidance, and which text counts, is not stated; mdpack treats it as guidance on body prose.",
+  "Eligibility of a paper (2026 acceptance, full or regular paper, main track, CCF A) can only be confirmed by a person from the records you supply.",
+]
+
+[fields."meta.title"]
+type = "text"
+required = true
+label = "Survey title"
+
+[fields."meta.course"]
+type = "text"
+required = true
+label = "Course"
+
+[fields."meta.student.name"]
+type = "text"
+required = true
+label = "Name"
+personal = true
+
+[fields."meta.student.id"]
+type = "text"
+required = true
+label = "Student number"
+personal = true
+
+[fields."meta.student.school"]
+type = "text"
+label = "School"
+personal = true
+
+[fields."meta.student.major"]
+type = "text"
+label = "Major"
+personal = true
+
+[fields."meta.student.class"]
+type = "text"
+label = "Class"
+personal = true
+
+[fields."meta.date"]
+type = "text"
+label = "Date"
+
+[fields.papers]
+type = "records"
+required = true
+label = "Core papers"
+min = 1
+max = 4
+record_keys = ["title", "authors", "venue", "year"]
+help = "One table per paper: title, authors [{ name, affiliations = [1, 2] }], affiliations, venue, year, optional pages, doi, proceedings, and an [papers.evidence] table you fill from the official sources."
+
+[styles.cover_title]
+name = "MdpCoverTitle"
+font = "heading"
+size = "二号"
+bold = true
+align = "center"
+before = "36pt"
+after = "18pt"
+line = "at-least 24pt"
+keep_with_next = true
+
+[styles.cover_course]
+name = "MdpCoverCourse"
+font = "body"
+size = "三号"
+align = "center"
+after = "18pt"
+
+[styles.cover_field]
+name = "MdpCoverField"
+font = "body"
+size = "四号"
+align = "center"
+after = "6pt"
+line = "at-least 20pt"
+
+[styles.cover_label]
+name = "MdpCoverLabel"
+font = "heading"
+size = "四号"
+bold = true
+align = "center"
+before = "24pt"
+after = "10pt"
+keep_with_next = true
+
+[styles.paper_title]
+name = "MdpPaperTitle"
+font = "latin"
+size = "14pt"
+bold = true
+align = "center"
+after = "8pt"
+line = "at-least 18pt"
+keep_with_next = true
+keep_lines = true
+
+[styles.paper_authors]
+name = "MdpPaperAuthors"
+font = "latin"
+size = "12pt"
+align = "center"
+after = "4pt"
+keep_with_next = true
+
+[styles.paper_affiliations]
+name = "MdpPaperAffiliations"
+font = "latin"
+size = "10.5pt"
+align = "center"
+after = "6pt"
+keep_with_next = true
+
+[styles.paper_venue]
+name = "MdpPaperVenue"
+font = "latin"
+size = "12pt"
+align = "center"
+after = "4pt"
+keep_with_next = true
+
+[styles.paper_reference]
+name = "MdpPaperReference"
+font = "body"
+size = "10.5pt"
+align = "justify"
+after = "6pt"
+
+[components.cover]
+description = "One balanced page: survey title, course, student details and the core paper block."
+own_page = true
+max_pages = 1
+adjustable = ["size", "before", "after", "line"]
+fit = [
+  { style = "cover_title", before = "12pt", after = "10pt" },
+  { style = "cover_label", before = "12pt", after = "6pt" },
+  { style = "paper_title", size = "12pt", after = "4pt" },
+  { style = "paper_authors", size = "10.5pt" },
+  { style = "paper_affiliations", size = "9pt", after = "4pt" },
+  { style = "cover_field", after = "2pt" },
+]
+items = [
+  { kind = "para", role = "title", style = "cover_title", text = "{meta.title}" },
+  { kind = "para", role = "course", style = "cover_course", text = "{meta.course}" },
+  { kind = "fields", role = "student", style = "cover_field", rows = [
+      ["学院：", "{meta.student.school}"],
+      ["专业：", "{meta.student.major}"],
+      ["班级：", "{meta.student.class}"],
+      ["学号：", "{meta.student.id}"],
+      ["姓名：", "{meta.student.name}"],
+      ["日期：", "{meta.date}"],
+  ] },
+  { kind = "para", role = "core_label", style = "cover_label", text = "核心论文", when = "papers.len == 1" },
+  { kind = "para", role = "core_label", style = "cover_label", text = "核心论文（{papers.len} 篇）", when = "papers.len > 1" },
+  { kind = "each", role = "core_paper", over = "papers", as = "paper", max = 1, when = "papers.len == 1", items = [
+      { kind = "para", role = "title", style = "paper_title", text = "{paper.title}" },
+      { kind = "para", role = "authors", style = "paper_authors", text = "{paper.authors|authors}" },
+      { kind = "para", role = "affiliations", style = "paper_affiliations", text = "{paper.affiliations|affiliations}" },
+      { kind = "para", role = "venue", style = "paper_venue", text = "*{paper.venue}* {paper.year}{paper.pages|prefix:\", pp. \"}" },
+      { kind = "para", role = "doi", style = "paper_affiliations", text = "DOI: {paper.doi}", when = "paper.doi" },
+  ] },
+  { kind = "each", role = "core_paper", over = "papers", as = "paper", max = 4, when = "papers.len > 1", items = [
+      { kind = "para", role = "reference", style = "paper_reference", text = "[{loop.number}] {paper|gbt}" },
+  ] },
+]
+
+
+[numbering]
+headings = "decimal"
+figures = "global"
+tables = "global"
+equations = "global"
+separator = "-"
+
+[[sections]]
+role = "abstract"
+label = "Abstract"
+required = true
+headings = ["摘要", "Abstract"]
+excluded_from_count = false
+
+[[sections]]
+role = "background"
+label = "Background and significance"
+required = true
+headings = ["研究背景与意义", "研究背景", "背景与意义", "Background", "Background and Significance", "引言"]
+combinable = true
+
+[[sections]]
+role = "related_work"
+label = "Related work"
+required = true
+headings = ["相关工作", "国内外研究现状", "研究现状", "Related Work"]
+
+[[sections]]
+role = "contributions"
+label = "Core contributions"
+required = true
+headings = ["核心贡献", "主要贡献", "论文核心贡献", "主要工作与贡献", "Core Contributions", "Contributions"]
+review = "Does the section explain the paper's method and claims in your own words?"
+
+[[sections]]
+role = "assessment"
+label = "Strengths and weaknesses"
+required = true
+headings = ["优缺点分析", "优势与不足", "评价与分析", "Strengths and Weaknesses"]
+review = "Are strengths and weaknesses argued with evidence rather than listed?"
+
+[[sections]]
+role = "directions"
+label = "Future directions with a proposed approach"
+required = true
+headings = ["未来研究方向", "研究展望", "改进方向", "Future Directions"]
+review = "Does each direction come with a concrete proposed approach?"
+
+[[sections]]
+role = "conclusion"
+label = "Conclusion"
+required = true
+headings = ["结论", "总结", "Conclusion"]
+
+[[sections]]
+role = "references"
+label = "References"
+required = true
+headings = ["参考文献", "References"]
+excluded_from_count = true
+
+[checks]
+min_references = 1
+brief = [
+  "Individual survey of about 3000 Chinese characters.",
+  "Personal video of at most 3 minutes.",
+  "Submit the PDF and an MP4 (720p or 1080p) on the Xidian learning platform before January 17, 2027.",
+]
+
+[checks.budget]
+limit = 3000
+scope = "prose"
+mode = "guidance"
+
+[checks.recording]
+max_seconds = 180.0
+container = "mp4"
+heights = [720, 1080]
+deadline = "before January 17, 2027"
+
+[checks.evidence]
+required = true
+year = 2026
+ccf = "A"
+paper_types = ["full", "regular"]
+tracks = ["main"]
+areas = ["network and information security"]
+
+[bibliography]
+style = "gbt7714-2015-numeric"
+heading = "参考文献"
+
+[config.page]
+size = "A4"
+margin_top = 25.4
+margin_bottom = 25.4
+margin_left = 31.8
+margin_right = 31.8
+
+[config.paragraph]
+line_spacing = 1.5
+first_line_indent = 2
+
+[config.toc]
+enabled = true

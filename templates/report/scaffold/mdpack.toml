@@ -1,0 +1,12 @@
+# mdpack project. Build with: mdpack build . --emit docx,pdf --out-dir out
+[project]
+template = "report"
+files = ["content/01-introduction.md", "content/02-design.md"]
+bibliography = "refs.bib"
+mode = "draft"
+output = "report"
+
+[meta]
+title = "[[TODO: report title]]"
+author = "[[TODO: author]]"
+date = "[[TODO: date]]"

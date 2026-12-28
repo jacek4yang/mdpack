@@ -499,7 +499,11 @@ impl<'a> Body<'a> {
             spacer(out);
         }
         // A numbered equation is a table in the file.
-        let table = equation::write_display(out, &math, self.available(ctx), ctx.indent, self.env.cfg);
+        // Equations labelled by a project build get a bookmark around their number.
+        let name = math.label.as_deref().filter(|_| math.tag.is_some()).map(crate::xref::equation_bookmark);
+        let bookmark = name.as_deref().map(|n| (self.next_id(), n));
+        let table =
+            equation::write_display(out, &math, self.available(ctx), ctx.indent, self.env.cfg, bookmark);
         self.last = if table { Last::EquationTable } else { Last::Equation };
     }
 

@@ -47,7 +47,8 @@ footnote = 9
 
 [paragraph]
 line_spacing = 1.5            # multiple of single spacing
-line_height = 0               # points, e.g. 20 for 固定值 20 磅 instead of line_spacing; 0 for none
+line_height = 0               # points, e.g. 20, instead of line_spacing; 0 for none
+line_rule = "at-least"        # "exact" for 固定值 (taller content is clipped), "at-least" lets lines grow
 first_line_indent = 2         # characters
 space_after = 0               # points
 justify = true

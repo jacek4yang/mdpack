@@ -1,0 +1,18 @@
+[project]
+template = "xidian-graduate"
+files = ["content/00-abstract.md", "content/01-introduction.md", "content/02-method.md", "content/09-acknowledgements.md"]
+bibliography = "refs.bib"
+mode = "draft"
+output = "thesis"
+
+[meta]
+title = "[[TODO: 论文题目]]"
+title_en = "[[TODO: English title]]"
+discipline = "[[TODO: 学科专业]]"
+supervisor = "[[TODO: 指导教师]]"
+school = "[[TODO: 学院]]"
+date = "[[TODO: 日期]]"
+
+[meta.student]
+name = "[[TODO: 姓名]]"
+id = "[[TODO: 学号]]"

@@ -173,7 +173,7 @@ pub struct Parser<'d> {
     depth: usize,
     budget: usize,
     pub tag: Option<String>,
-    label: Option<String>,
+    pub label: Option<String>,
     pub problems: Vec<String>,
     pub physics: bool,
 }

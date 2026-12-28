@@ -1,0 +1,181 @@
+# mdpack template language 1: graduate thesis profile (separate from the course survey).
+# Order of the document: components, "toc" and "body".
+front = ["cover", "declaration", "toc", "body"]
+
+[template]
+id = "xidian-graduate"
+version = "0.1.0"
+language = 1
+extends = "report"
+kind = "thesis"
+title = "Xidian University graduate thesis (unverified profile)"
+description = "Chinese graduate thesis structure: cover, declaration, bilingual abstracts, contents, chapters numbered 第1章, figures/tables/equations numbered by chapter, references and acknowledgements."
+provenance = [
+  "Structure follows common Chinese thesis practice (GB/T 7713.1-2006 style front, body and back matter).",
+  "The official Xidian graduate school rules (gr.xidian.edu.cn) were not retrieved for this edition; see unverified.",
+]
+unverified = [
+  "Page margins, fonts, sizes and the 20 pt exact leading are placeholders, not taken from the school's current writing rules.",
+  "Cover fields and their order are not checked against the official cover.",
+  "Declaration wording is a placeholder; use the official text.",
+  "Bibliography policy for theses may differ from the course profile.",
+]
+
+[fields."meta.title"]
+type = "text"
+required = true
+label = "Thesis title (Chinese)"
+
+[fields."meta.title_en"]
+type = "text"
+required = true
+label = "Thesis title (English)"
+
+[fields."meta.student.name"]
+type = "text"
+required = true
+label = "Author"
+personal = true
+
+[fields."meta.student.id"]
+type = "text"
+label = "Student number"
+personal = true
+
+[fields."meta.discipline"]
+type = "text"
+label = "Discipline"
+
+[fields."meta.supervisor"]
+type = "text"
+label = "Supervisor"
+personal = true
+
+[fields."meta.school"]
+type = "text"
+label = "School"
+
+[fields."meta.date"]
+type = "text"
+label = "Date"
+
+[styles.cover_title]
+name = "MdpThesisTitle"
+font = "heading"
+size = "二号"
+bold = true
+align = "center"
+before = "72pt"
+after = "12pt"
+line = "at-least 28pt"
+
+[styles.cover_title_en]
+name = "MdpThesisTitleEn"
+font = "latin"
+size = "小二"
+bold = true
+align = "center"
+after = "48pt"
+line = "at-least 24pt"
+
+[styles.cover_field]
+name = "MdpThesisField"
+font = "body"
+size = "三号"
+align = "center"
+after = "8pt"
+
+[styles.declaration_title]
+name = "MdpDeclarationTitle"
+font = "heading"
+size = "小二"
+bold = true
+align = "center"
+after = "24pt"
+page_break_before = true
+
+[styles.declaration]
+name = "MdpDeclaration"
+font = "body"
+size = "小四"
+align = "justify"
+first_indent = "2em"
+line = "exact 20pt"
+
+[components.cover]
+own_page = true
+max_pages = 1
+items = [
+  { kind = "para", role = "title", style = "cover_title", text = "{meta.title}" },
+  { kind = "para", role = "title_en", style = "cover_title_en", text = "{meta.title_en}" },
+  { kind = "fields", role = "fields", style = "cover_field", rows = [
+      ["作者姓名：", "{meta.student.name}"],
+      ["学科专业：", "{meta.discipline}"],
+      ["指导教师：", "{meta.supervisor}"],
+      ["学　　院：", "{meta.school}"],
+      ["日　　期：", "{meta.date}"],
+  ] },
+]
+
+[components.declaration]
+own_page = true
+max_pages = 1
+items = [
+  { kind = "para", role = "title", style = "declaration_title", text = "{meta.declaration_title|default:\"[[TODO: official declaration title]]\"}" },
+  { kind = "para", role = "text", style = "declaration", text = "{meta.declaration|default:\"[[TODO: official declaration text]]\"}" },
+]
+
+
+[numbering]
+headings = "chapter"
+figures = "chapter"
+tables = "chapter"
+equations = "chapter"
+separator = "-"
+
+[[sections]]
+role = "abstract_zh"
+label = "Chinese abstract"
+required = true
+headings = ["摘要"]
+
+[[sections]]
+role = "abstract_en"
+label = "English abstract"
+required = true
+headings = ["Abstract"]
+
+[[sections]]
+role = "references"
+label = "References"
+required = true
+headings = ["参考文献"]
+excluded_from_count = true
+
+[[sections]]
+role = "acknowledgements"
+label = "Acknowledgements"
+required = false
+headings = ["致谢"]
+excluded_from_count = true
+
+[bibliography]
+style = "gbt7714-2015-numeric"
+policy_version = "thesis-unverified-1"
+heading = "参考文献"
+
+[config.heading]
+numbering = "chapter"
+break_before_h1 = true
+
+[config.paragraph]
+line_height = 20
+line_rule = "exact"
+first_line_indent = 2
+
+[config.page]
+roman_front_matter = true
+footer = "{page}"
+
+[config.toc]
+enabled = true

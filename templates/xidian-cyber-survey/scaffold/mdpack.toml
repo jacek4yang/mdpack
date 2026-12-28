@@ -1,0 +1,53 @@
+# Course survey project. Check with `mdpack check . --json`,
+# build with `mdpack build . --emit docx,pdf --out-dir out --json`.
+# Fill every [[TODO: ...]]; a final build (mode = "final") refuses placeholders.
+[project]
+template = "xidian-cyber-survey"
+files = [
+  "content/00-abstract.md",
+  "content/01-background.md",
+  "content/02-related-work.md",
+  "content/03-contributions.md",
+  "content/04-assessment.md",
+  "content/05-directions.md",
+  "content/06-conclusion.md",
+]
+bibliography = "refs.bib"
+mode = "draft"
+output = "survey"
+
+[meta]
+title = "[[TODO: survey title]]"
+course = "[[TODO: course name]]"
+date = "[[TODO: date]]"
+
+[meta.student]
+name = "[[TODO: name]]"
+id = "[[TODO: student number]]"
+school = "[[TODO: school]]"
+major = "[[TODO: major]]"
+class = "[[TODO: class]]"
+
+# The core paper. Copy title, authors and affiliations exactly from the paper.
+[[papers]]
+key = "core"
+title = "[[TODO: paper title]]"
+affiliations = ["[[TODO: affiliation 1]]"]
+authors = [{ name = "[[TODO: author]]", affiliations = [1] }]
+venue = "[[TODO: conference]]"
+year = 2026
+pages = ""
+doi = ""
+
+# Fill these from official sources only. mdpack never infers acceptance from
+# arXiv, rank from an acronym, or approval from rank.
+[papers.evidence]
+accepted_year = 0                 # year of the conference edition that accepted it
+acceptance_source = ""            # e.g. URL of the accepted-papers page or proceedings
+edition = ""                      # e.g. "33rd"
+paper_type = ""                   # "full", "regular", "short", "poster", ...
+track = ""                        # "main", "workshop", ...
+ccf_category = ""                 # "A", "B" or "C" as printed in the list
+ccf_list_version = ""             # e.g. "2022 edition"
+ccf_list_source = ""              # where the list was read
+relevance = ""                    # why the paper fits the course topic

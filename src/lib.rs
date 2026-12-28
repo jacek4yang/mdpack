@@ -9,9 +9,13 @@
 //! * [`pack`] rewrites the references in place and writes the zip archive;
 //! * [`docx`] streams WordprocessingML, using [`math`] for LaTeX equations.
 
+pub mod agent;
 pub mod assets;
+pub mod biblio;
+pub mod build;
 pub mod cli;
 pub mod config;
+pub mod course;
 pub mod diag;
 pub mod diagram;
 pub mod docx;
@@ -21,9 +25,14 @@ pub mod markdown;
 pub mod math;
 pub mod ooxml;
 pub mod pack;
+#[cfg(feature = "pdf")]
+pub mod pdf;
 pub mod picture;
 pub mod portable;
+pub mod project;
+pub mod template;
 pub mod text;
 pub mod wordread;
+pub mod xref;
 
 pub use error::{Error, Result};

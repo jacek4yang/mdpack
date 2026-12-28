@@ -3,6 +3,7 @@
 //! Mermaid is laid out by the `merman` crate. Typora's two older languages,
 //! flowchart.js and js-sequence-diagrams, are translated to Mermaid first.
 
+pub mod agent;
 mod flow;
 #[cfg(feature = "diagrams")]
 mod mermaid;

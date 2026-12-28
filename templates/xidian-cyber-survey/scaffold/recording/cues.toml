@@ -1,0 +1,14 @@
+# Planned segments of the personal video. Times are m:ss or seconds.
+# `mdpack check` adds them up against the 180 s limit; set `video` to the MP4
+# to check its measured duration and resolution as well.
+# video = "recording/survey.mp4"
+
+[[cue]]
+start = "0:00"
+end = "0:20"
+title = "[[TODO: introduction]]"
+
+[[cue]]
+start = "0:20"
+end = "1:00"
+title = "[[TODO: core contributions]]"

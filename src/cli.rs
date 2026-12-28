@@ -75,6 +75,7 @@ enum Command {
     Unpack(portable::UnpackOptions),
     Inspect { input: PathBuf, json: bool },
     Strip { input: PathBuf, output: PathBuf, force: bool },
+    Agent { name: String, args: Vec<OsString> },
 }
 
 pub fn main() -> ExitCode {
@@ -101,6 +102,11 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
         Some("unpack") => parse_portable(args.skip(1), false),
         Some("strip") => parse_portable(args.skip(1), true),
         Some("inspect") => parse_inspect(args.skip(1)),
+        Some(n) if crate::agent::cli::is_agent_command(n) => {
+            let mut rest: Vec<OsString> = args.collect();
+            rest.remove(0);
+            Ok(Command::Agent { name: n.to_owned(), args: rest })
+        }
         Some("help" | "-h" | "--help") => Ok(Command::Print(USAGE)),
         Some("-V" | "--version") => Ok(Command::Print(concat!("mdpack ", env!("CARGO_PKG_VERSION"), "\n"))),
         // The previous version had no subcommands.
@@ -254,6 +260,7 @@ fn execute(command: Command) -> Result<ExitCode> {
             print!("{text}");
             Ok(ExitCode::SUCCESS)
         }
+        Command::Agent { name, args } => Ok(crate::agent::cli::run(&name, args)),
         Command::Docx { options, quiet } => {
             let result = docx::run(&options, &mut diag);
             diag.print(&options.input.to_string_lossy());

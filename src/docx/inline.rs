@@ -198,6 +198,9 @@ impl Body<'_> {
         format: RunFormat,
         ctx: Context,
     ) {
+        if let Some(spec) = dest.strip_prefix("mdpack:") {
+            return self.field_link(line, spec, content, format, ctx);
+        }
         let attributes = if format.link || dest.trim().is_empty() {
             None // hyperlinks do not nest
         } else if let Some(fragment) = dest.strip_prefix('#') {
@@ -225,6 +228,80 @@ impl Body<'_> {
             self.text(line, dest, RunFormat { link: true, ..format });
         }
         line.xml.push_str("</w:hyperlink>");
+    }
+
+    /// Cross-references resolved by a project build, written as Markdown links
+    /// with the reserved `mdpack:` scheme:
+    ///
+    /// * `mdpack:mark:NAME` wraps the text in a bookmark;
+    /// * `mdpack:ref:NAME` is a `REF NAME \h` field whose cached result is the text;
+    /// * `mdpack:seq:LABEL:NAME` is a caption number: the text, its last
+    ///   number as a `SEQ LABEL` field inside a bookmark.
+    fn field_link(
+        &mut self,
+        line: &mut Line,
+        spec: &str,
+        content: &[Inline<'_>],
+        format: RunFormat,
+        ctx: Context,
+    ) {
+        let text = crate::markdown::parse::plain_text(content);
+        let mut parts = spec.split(':');
+        let kind = parts.next().unwrap_or_default();
+        let ok = |n: &str| {
+            !n.is_empty() && n.len() <= 40 && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        };
+        match (kind, parts.next(), parts.next()) {
+            ("mark", Some(name), None) if ok(name) => {
+                self.before_object(line, format);
+                let id = self.next_id();
+                let _ = write!(line.xml, "<w:bookmarkStart w:id=\"{id}\" w:name=\"{name}\"/>");
+                self.inlines(line, content, format, ctx);
+                let _ = write!(line.xml, "<w:bookmarkEnd w:id=\"{id}\"/>");
+            }
+            ("link", Some(name), None) if ok(name) => {
+                self.before_object(line, format);
+                let _ = write!(line.xml, "<w:hyperlink w:anchor=\"{name}\" w:history=\"1\">");
+                self.inlines(line, content, RunFormat { link: true, ..format }, ctx);
+                line.xml.push_str("</w:hyperlink>");
+            }
+            ("ref", Some(name), None) if ok(name) => {
+                self.before_object(line, format);
+                let mut props = String::new();
+                runs::write_props(&mut props, format, line.face, self.env.cfg);
+                field(&mut line.xml, &format!("REF {name} \\h"), &text, &props);
+                line.track(&text);
+            }
+            ("seq", Some(label), Some(name))
+                if ok(name) && !label.is_empty() && !label.contains(['"', '\\']) =>
+            {
+                self.before_object(line, format);
+                let id = self.next_id();
+                // "图 2-1": everything before the last number is plain text. The
+                // bookmark holds the number only, so that a REF field to it shows
+                // the same text as the reference in the source ("图 [1]").
+                let cut = text
+                    .rfind(|c: char| !c.is_ascii_digit())
+                    .map_or(0, |i| i + text[i..].chars().next().map_or(1, char::len_utf8));
+                let (prefix, number) = text.split_at(cut);
+                if !prefix.is_empty() {
+                    self.text(line, prefix, format);
+                }
+                let _ = write!(line.xml, "<w:bookmarkStart w:id=\"{id}\" w:name=\"{name}\"/>");
+                if !number.is_empty() {
+                    let mut props = String::new();
+                    runs::write_props(&mut props, format, line.face, self.env.cfg);
+                    let reset = if prefix.contains(['-', '.']) { " \\s 1" } else { "" };
+                    field(&mut line.xml, &format!("SEQ {label} \\* ARABIC{reset}"), number, &props);
+                    line.track(number);
+                }
+                let _ = write!(line.xml, "<w:bookmarkEnd w:id=\"{id}\"/>");
+            }
+            _ => {
+                self.warn(format!("unknown cross-reference link mdpack:{spec}, kept as text"));
+                self.inlines(line, content, format, ctx);
+            }
+        }
     }
 
     fn link_target(&mut self, dest: &str) -> String {

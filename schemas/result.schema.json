@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mdpack.result/1",
+  "title": "mdpack command result",
+  "description": "Every agent command prints exactly one of these on stdout with --json, also on failure.",
+  "type": "object",
+  "required": ["schema", "command", "mdpack_version", "ok", "exit_code", "diagnostics", "tally"],
+  "properties": {
+    "schema": {"const": "mdpack.result/1"},
+    "command": {"type": "string"},
+    "mdpack_version": {"type": "string"},
+    "ok": {"type": "boolean", "description": "true when exit_code is 0"},
+    "exit_code": {"enum": [0, 1, 2, 3, 4], "description": "0 ok, 1 failed or errors found, 2 usage, 3 pack partial, 4 patch plan rejected (nothing written)"},
+    "data": {"description": "Command-specific result; see the command's schema."},
+    "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}},
+    "tally": {
+      "type": "object",
+      "required": ["errors", "warnings", "unverified", "review", "info"],
+      "properties": {
+        "errors": {"type": "integer"}, "warnings": {"type": "integer"}, "unverified": {"type": "integer"},
+        "review": {"type": "integer"}, "info": {"type": "integer"}
+      }
+    }
+  },
+  "$defs": {
+    "diagnostic": {
+      "type": "object",
+      "required": ["code", "severity", "message"],
+      "properties": {
+        "code": {"type": "string", "description": "Stable dotted code, e.g. layout.component_overflow"},
+        "severity": {"enum": ["error", "warning", "unverified", "review", "info"],
+          "description": "error fails the command; warning is a defect that does not fail a draft; unverified means the check could not be performed; review needs a person"},
+        "message": {"type": "string"},
+        "rule": {"type": "string", "description": "Template or config rule that applies"},
+        "expected": {}, "observed": {},
+        "id": {"type": "string", "description": "Semantic id: template node (cover.core_paper.title), block (b12), label (fig:arch)"},
+        "source": {"type": "object", "properties": {"file": {"type": "string"}, "line": {"type": "integer"}, "column": {"type": "integer"}, "span": {"type": "array", "items": {"type": "integer"}}}},
+        "part": {"type": "string", "description": "Package part, e.g. word/document.xml"},
+        "node": {"type": "string", "description": "Structural path of the XML node"},
+        "page": {"type": "integer", "description": "1-based page, only when measured"},
+        "bbox": {"type": "object", "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "w": {"type": "number"}, "h": {"type": "number"}},
+          "description": "Points, origin top-left of the page, y down; only when measured"},
+        "measured_by": {"type": "string"},
+        "repair": {"type": "object", "properties": {
+          "description": {"type": "string"},
+          "scope": {"enum": ["source", "project", "template", "docx", "environment", "human", "build", "none"]},
+          "suggestion": {"description": "Machine-applicable fix: a patch plan or a config fragment"}}},
+        "provenance": {"type": "string", "description": "Which component produced the diagnostic"}
+      }
+    }
+  }
+}

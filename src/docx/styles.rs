@@ -17,6 +17,13 @@ const W: &str = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/20
 /// drawn outside the text, so this keeps it inside the margins.
 pub const CODE_INSET: i32 = 120;
 
+/// Space before and after headings, in points; the PDF uses the same values.
+pub const HEADING_SPACE: [(f32, f32); 6] =
+    [(15.0, 9.0), (11.0, 6.0), (8.0, 4.0), (6.0, 3.0), (4.0, 2.0), (4.0, 2.0)];
+/// Line spacing of headings and table text, as multiples of single spacing.
+pub const HEADING_LINE: f32 = 1.2;
+pub const TABLE_LINE: f32 = 1.15;
+
 /// Kinds of paragraph styles in the order they are written.
 struct Paragraph<'a> {
     id: &'a str,
@@ -48,10 +55,11 @@ fn text_spacing(cfg: &Config, before: f32, after: f32) -> String {
     }
     let twips = |v: f32| (v * 20.0).round() as i32;
     format!(
-        "<w:spacing w:before=\"{}\" w:after=\"{}\" w:line=\"{}\" w:lineRule=\"atLeast\"/>",
+        "<w:spacing w:before=\"{}\" w:after=\"{}\" w:line=\"{}\" w:lineRule=\"{}\"/>",
         twips(before),
         twips(after),
-        twips(height)
+        twips(height),
+        cfg.paragraph.line_rule.word()
     )
 }
 
@@ -266,8 +274,6 @@ fn paragraph_styles(cfg: &Config) -> Vec<Paragraph<'static>> {
 
     const HEADING_NAMES: [&str; 6] =
         ["heading 1", "heading 2", "heading 3", "heading 4", "heading 5", "heading 6"];
-    const HEADING_SPACE: [(f32, f32); 6] =
-        [(15.0, 9.0), (11.0, 6.0), (8.0, 4.0), (6.0, 3.0), (4.0, 2.0), (4.0, 2.0)];
     let heading_sizes = [sizes.h1, sizes.h2, sizes.h3, sizes.h4, sizes.h5, sizes.h6];
     for level in 0..6 {
         let number = match cfg.heading.numbering {
@@ -302,7 +308,7 @@ fn paragraph_styles(cfg: &Config) -> Vec<Paragraph<'static>> {
             format!(
                 "<w:keepNext/><w:keepLines/>{page_break}{number}{}{indent}<w:jc w:val=\"{align}\"/>\
                  <w:outlineLvl w:val=\"{level}\"/>",
-                spacing(before, after, 1.2)
+                spacing(before, after, HEADING_LINE)
             ),
             format!("{}{shade}{}", east_asia(&font.heading), size(heading_sizes[level].half_points())),
         ));
@@ -391,7 +397,7 @@ fn paragraph_styles(cfg: &Config) -> Vec<Paragraph<'static>> {
             "Normal",
             style::TABLE_TEXT,
             33,
-            format!("{}<w:jc w:val=\"left\"/>", spacing(0.0, 0.0, 1.15)),
+            format!("{}<w:jc w:val=\"left\"/>", spacing(0.0, 0.0, TABLE_LINE)),
             size(sizes.table.half_points()),
         ),
         p(

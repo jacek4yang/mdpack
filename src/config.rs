@@ -167,15 +167,38 @@ pub struct Sizes {
 pub struct Paragraph {
     /// Multiple of the font's natural line height.
     pub line_spacing: f32,
-    /// Points; a fixed line height such as 20 (固定值 20 磅) instead of `line_spacing`.
-    /// Lines with taller inline formulas still grow. 0 for none.
+    /// Points; a line height such as 20 instead of `line_spacing`. 0 for none.
+    /// How it applies is `line_rule`.
     pub line_height: f32,
+    /// `at-least` (the default): lines with taller inline formulas grow.
+    /// `exact` (固定值): every line is exactly `line_height`; taller content is
+    /// clipped, which `mdpack check` reports.
+    pub line_rule: LineRule,
     /// In characters.
     pub first_line_indent: f32,
     /// Points.
     pub space_after: f32,
     pub justify: bool,
     pub soft_break: SoftBreak,
+}
+
+/// How `paragraph.line_height` applies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LineRule {
+    #[default]
+    AtLeast,
+    Exact,
+}
+
+impl LineRule {
+    /// The `w:lineRule` value.
+    pub fn word(self) -> &'static str {
+        match self {
+            LineRule::AtLeast => "atLeast",
+            LineRule::Exact => "exact",
+        }
+    }
 }
 
 /// What a single line break inside a paragraph becomes.
@@ -427,6 +450,7 @@ impl Default for Paragraph {
         Self {
             line_spacing: 1.5,
             line_height: 0.0,
+            line_rule: LineRule::AtLeast,
             first_line_indent: 2.0,
             space_after: 0.0,
             justify: true,
@@ -498,6 +522,15 @@ impl Default for Colors {
 impl Config {
     pub fn parse(toml: &str) -> std::result::Result<Self, String> {
         let config: Self = toml::from_str(toml).map_err(|e| e.to_string())?;
+        config.validate()?;
+        Ok(config)
+    }
+
+    /// A configuration from an already parsed TOML table (project builds
+    /// merge template and project tables before parsing).
+    pub fn from_table(table: toml::Table) -> std::result::Result<Self, String> {
+        let config: Self =
+            toml::Value::Table(table).try_into().map_err(|e: toml::de::Error| e.to_string())?;
         config.validate()?;
         Ok(config)
     }

@@ -11,7 +11,9 @@ categories = ["command-line-utilities", "text-processing"]
 exclude = ["samples/", "wip/", "dev/"]
 
 [features]
-default = ["diagrams"]
+default = ["diagrams", "pdf"]
+# Typeset PDF, page previews and placement maps in-process (Typst engine).
+pdf = ["dep:ttf-parser", "dep:typst", "dep:typst-layout", "dep:typst-pdf", "dep:typst-render", "dep:typst-kit"]
 # Draw SVG images; Word needs help with them and WPS Office shows none.
 svg = ["dep:resvg", "dep:skrifa"]
 # Draw Mermaid, flowchart.js and js-sequence-diagrams blocks.
@@ -36,6 +38,14 @@ skrifa = { version = "0.50.0", optional = true, default-features = false, featur
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 similar = { version = "2", default-features = false }
+biblatex = { version = "0.12.0", default-features = false }
+lopdf = { version = "0.48.0", default-features = false }
+typst = { version = "0.15.1", optional = true }
+typst-layout = { version = "0.15.1", optional = true }
+typst-pdf = { version = "0.15.1", optional = true }
+typst-render = { version = "0.15.1", optional = true }
+ttf-parser = { version = "0.25.1", optional = true, default-features = false, features = ["std", "opentype-layout"] }
+typst-kit = { version = "0.15.1", optional = true, default-features = false, features = ["scan-fonts", "embedded-fonts"] }
 
 
 [[bench]]
@@ -55,5 +65,6 @@ all = { level = "warn", priority = -1 }
 [profile.release]
 codegen-units = 8
 lto = "thin"
-panic = "abort"
+# Unwinding lets a failing renderer become a diagnostic instead of ending the process.
+panic = "unwind"
 strip = true

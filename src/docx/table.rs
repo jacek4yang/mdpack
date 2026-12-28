@@ -26,8 +26,8 @@ pub trait CellRenderer {
 }
 
 /// Space between a cell's edge and its text, in twips.
-const PADDING: i32 = 90;
-const VERTICAL_PADDING: i32 = 40;
+pub const PADDING: i32 = 90;
+pub const VERTICAL_PADDING: i32 = 40;
 /// Word refuses tables with more columns.
 const MAX_COLUMNS: usize = 63;
 

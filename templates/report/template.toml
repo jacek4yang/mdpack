@@ -1,0 +1,84 @@
+# mdpack template language 1. See docs/templates.md.
+# Order of the document: components, "toc" and "body".
+front = ["title_block", "body"]
+
+[template]
+id = "report"
+version = "1.0.0"
+language = 1
+kind = "report"
+title = "General report"
+description = "Design or course report: title block, contents, numbered chapters, figures, tables, equations and references."
+provenance = ["mdpack built-in template; follows no external rule set"]
+
+[fields."meta.title"]
+type = "text"
+required = true
+label = "Title"
+example = "Design of a packet capture pipeline"
+
+[fields."meta.subtitle"]
+type = "text"
+label = "Subtitle"
+
+[fields."meta.author"]
+type = "text"
+label = "Author"
+personal = true
+
+[fields."meta.date"]
+type = "text"
+label = "Date"
+
+[styles.title]
+name = "MdpTitle"
+font = "heading"
+size = "二号"
+bold = true
+align = "center"
+before = "24pt"
+after = "12pt"
+line = "at-least 20pt"
+keep_with_next = true
+
+[styles.subtitle]
+name = "MdpSubtitle"
+font = "body"
+size = "小三"
+align = "center"
+after = "6pt"
+keep_with_next = true
+
+[styles.meta]
+name = "MdpMeta"
+font = "body"
+size = "四号"
+align = "center"
+after = "4pt"
+
+[components.title_block]
+description = "Title, subtitle, author and date above the first chapter."
+items = [
+  { kind = "para", role = "title", style = "title", text = "{meta.title}" },
+  { kind = "para", role = "subtitle", style = "subtitle", text = "{meta.subtitle}", when = "meta.subtitle" },
+  { kind = "fields", role = "meta", style = "meta", rows = [["", "{meta.author}"], ["", "{meta.date}"]] },
+]
+
+
+[numbering]
+headings = "decimal"
+figures = "chapter"
+tables = "chapter"
+equations = "chapter"
+separator = "-"
+
+[bibliography]
+style = "gbt7714-2015-numeric"
+heading = "参考文献"
+
+[config.heading]
+title_from_h1 = false
+numbering = "decimal"
+
+[config.paragraph]
+line_spacing = 1.5

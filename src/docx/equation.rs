@@ -35,7 +35,14 @@ fn alternatives(out: &mut String, math: &MathOutput, element: impl Fn(&mut Strin
 ///
 /// Numbered equations use a borderless table: the equation stays centred on the
 /// text width and the number flush right, in every word processor.
-pub fn write_display(out: &mut String, math: &MathOutput, avail: i32, indent: i32, cfg: &Config) -> bool {
+pub fn write_display(
+    out: &mut String,
+    math: &MathOutput,
+    avail: i32,
+    indent: i32,
+    cfg: &Config,
+    bookmark: Option<(u32, &str)>,
+) -> bool {
     if math.omml.is_empty() {
         return false;
     }
@@ -63,9 +70,16 @@ pub fn write_display(out: &mut String, math: &MathOutput, avail: i32, indent: i3
     out.push_str("</w:tc>");
     cell(out, side);
     ParaProps { align: Some("right"), ..ParaProps::new(style::EQUATION) }.write(open_paragraph(out));
+    if let Some((id, name)) = bookmark {
+        let _ = write!(out, "<w:bookmarkStart w:id=\"{id}\" w:name=\"{name}\"/>");
+    }
     out.push_str("<w:r>");
     text_element(out, &format!("({tag})"));
-    out.push_str("</w:r></w:p></w:tc></w:tr></w:tbl>");
+    out.push_str("</w:r>");
+    if let Some((id, _)) = bookmark {
+        let _ = write!(out, "<w:bookmarkEnd w:id=\"{id}\"/>");
+    }
+    out.push_str("</w:p></w:tc></w:tr></w:tbl>");
     true
 }
 
