@@ -1,0 +1,22 @@
+{
+  "schema": "mdpack.patch/1",
+  "description": "Reduce the space after the core paper title on the cover from 12 pt to 6 pt, in the Word file only. Replace base_sha256 with the value a dry run prints for your file.",
+  "base_sha256": "REPLACE_WITH_THE_SHA256_OF_YOUR_DOCX_0000000000000000000000000000",
+  "allowed_parts": ["word/document.xml"],
+  "edits": [
+    {
+      "id": "cover-title-space",
+      "select": {"role": "cover.core_paper.title"},
+      "expect_count": 1,
+      "expect": {"effective.space_after_pt": 12},
+      "op": "set",
+      "property": "paragraph.space_after_pt",
+      "value": 6,
+      "verify": [
+        {"xpath": "w:pPr/w:spacing/@w:after", "equals": "120"},
+        {"xpath": "w:pPr/w:spacing/@w:afterLines", "absent": true},
+        {"xpath": "w:pPr/w:spacing/@w:afterAutospacing", "absent": true}
+      ]
+    }
+  ]
+}

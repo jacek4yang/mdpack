@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mdpack.patch/1",
+  "title": "mdpack DOCX patch plan",
+  "description": "A transactional edit of one DOCX. `mdpack patch FILE --plan PLAN.json --dry-run --json` previews it; `-o OUT.docx` writes a new file. Edits run in order on a copy; if any edit fails, a precondition does not hold, a selector matches the wrong number of nodes, the result is invalid, a verify check fails or a changed part is not in allowed_parts, nothing is written and the exit code is 4. If the file already contains every edit the result is status already_applied and exit 0. Untouched parts are copied byte for byte. Property names and units: `mdpack schema properties --json`.",
+  "type": "object",
+  "required": ["allowed_parts", "edits"],
+  "anyOf": [{"required": ["schema"]}, {"required": ["schema_version"]}],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "mdpack.patch/1"},
+    "schema_version": {"const": 1},
+    "description": {"type": "string"},
+    "target": {"type": "string", "description": "Informational: the file the plan was written for."},
+    "base_sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$", "description": "SHA-256 of the DOCX the plan was written against. Required for a real run; a dry run prints it."},
+    "allowed_parts": {"type": "array", "items": {"type": "string"}, "description": "Parts the plan may change, add or remove. `*` matches any run of characters (word/header*.xml). Copy-on-write of a shared header also touches [Content_Types].xml and word/_rels/document.xml.rels."},
+    "namespaces": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Prefix to URI bindings for xpath selectors, verify paths and XML fragments. w, r, wp, a, pic, m, mc, w14, wps, v and o are predefined."},
+    "edits": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/edit"}}
+  },
+  "$defs": {
+    "edit": {
+      "type": "object",
+      "required": ["op"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string"},
+        "note": {"type": "string"},
+        "select": {"oneOf": [{"type": "string"}, {"$ref": "mdpack.query/1"}], "description": "Required for node operations."},
+        "expect_count": {"oneOf": [{"type": "integer", "minimum": 0}, {"type": "object", "required": ["min"], "properties": {"min": {"type": "integer"}}}], "default": 1},
+        "expect": {"type": "object", "description": "Preconditions on each match. Keys: effective.PROP, direct.PROP, text, text_contains, attr:QNAME, xml_sha256 (of the matched element as query prints it).", "additionalProperties": true},
+        "op": {"enum": ["set", "unset", "replace_text", "set_text", "set_attr", "remove_attr", "insert", "replace", "remove", "move", "clone", "add_part", "replace_part", "remove_part", "add_rel", "remove_rel"]},
+        "property": {"type": "string", "description": "set/unset: a property name such as paragraph.space_after_pt (or a unique short name)."},
+        "value": {"description": "set: number in the property's unit, string, or boolean. set_attr: the attribute value."},
+        "find": {"type": "string", "description": "replace_text: text to find across runs; it may not cross a tab, break or field result."},
+        "replace": {"type": "string"},
+        "text": {"type": "string", "description": "set_text: new text. add_part/replace_part: part content as UTF-8."},
+        "base64": {"type": "string", "description": "add_part/replace_part: binary part content."},
+        "name": {"type": "string", "description": "set_attr/remove_attr: qualified attribute name (w:val, Q{uri}local); defaults to the selector's @attr leaf."},
+        "xml": {"type": "string", "description": "insert/replace: an XML fragment using prefixes from `namespaces` or the predefined ones; it is rewritten to the target part's own prefixes."},
+        "position": {"enum": ["before", "after", "first_child", "last_child"], "default": "after"},
+        "to": {"oneOf": [{"type": "string"}, {"$ref": "mdpack.query/1"}], "description": "move/clone destination in the same part."},
+        "keep_bookmarks": {"type": "boolean", "default": false, "description": "clone: keep bookmarks in the copy (they would duplicate names)."},
+        "part": {"type": "string", "description": "add_part/replace_part/remove_part."},
+        "content_type": {"type": "string", "description": "add_part. Macro, ActiveX and OLE types are refused."},
+        "source": {"type": "string", "description": "add_rel/remove_rel: the source part (\"\" for the package)."},
+        "type": {"type": "string", "description": "add_rel: full relationship URI or a short name (image, header, hyperlink, ...)."},
+        "target": {"type": "string", "description": "add_rel: target relative to the source part's folder."},
+        "external": {"type": "boolean", "default": false, "description": "add_rel: only hyperlinks may be external."},
+        "rel_id": {"type": "string"},
+        "copy_on_write": {"type": "boolean", "default": true, "description": "Editing a header or footer selected through a section clones it first if other sections share it."},
+        "verify": {"type": "array", "items": {"$ref": "#/$defs/verify"}}
+      }
+    },
+    "verify": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Checked on the reopened result. Without select, the context is each edited node (only for edits that keep the node: set, unset, replace_text, set_text, set_attr, remove_attr).",
+      "properties": {
+        "select": {"oneOf": [{"type": "string"}, {"$ref": "mdpack.query/1"}]},
+        "xpath": {"type": "string", "description": "Relative to the context node, or absolute."},
+        "property": {"type": "string", "description": "Check this property's effective value instead of a path."},
+        "equals": {},
+        "absent": {"type": "boolean"},
+        "count": {"type": "integer", "minimum": 0}
+      }
+    }
+  }
+}

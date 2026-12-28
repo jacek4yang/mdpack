@@ -152,10 +152,10 @@ pub fn write(input: &Input<'_>) -> Written {
     for spec in mdpack_links(input.markdown) {
         if let Some(name) = spec.strip_prefix("mark:") {
             labels.insert(name.to_owned());
-        } else if let Some(rest) = spec.strip_prefix("seq:") {
-            if let Some((_, name)) = rest.split_once(':') {
-                labels.insert(name.to_owned());
-            }
+        } else if let Some(rest) = spec.strip_prefix("seq:")
+            && let Some((_, name)) = rest.split_once(':')
+        {
+            labels.insert(name.to_owned());
         }
     }
     // Equation bookmarks come from \label + \tag.
@@ -190,10 +190,10 @@ pub fn write(input: &Input<'_>) -> Written {
     }
     // Equation labels in the text: \label inside display math with a \tag.
     for b in &blocks {
-        if let BlockKind::Math(tex) = &b.kind {
-            if let Some(l) = tex_label(tex) {
-                w.labels.insert(crate::xref::equation_bookmark(&l));
-            }
+        if let BlockKind::Math(tex) = &b.kind
+            && let Some(l) = tex_label(tex)
+        {
+            w.labels.insert(crate::xref::equation_bookmark(&l));
         }
     }
     for b in &blocks {
@@ -459,10 +459,10 @@ impl<'a> Writer<'a> {
         let title = self.cfg.label(Label::Contents);
         let _ = writeln!(
             self.out,
-            "#outline(title: [#align(center)[#text(font: {}, size: {}, weight: \"bold\")[{}]]], depth: {}, indent: auto)",
+            "#outline(title: [#align(center)[#text(font: {}, size: {}, weight: \"bold\")[#{}]]], depth: {}, indent: auto)",
             self.fonts().heading_list(),
             pt(f64::from(self.cfg.size.h1.0)),
-            format!("#{}", lit(title)),
+            lit(title),
             self.cfg.toc.depth.max(1)
         );
         if self.cfg.toc.new_page || self.cfg.page.roman_front_matter {
@@ -656,7 +656,7 @@ impl<'a> Writer<'a> {
                 if let Some(img) = standalone_image(content) {
                     self.out.push_str("#align(center)[");
                     self.image(img, line, true);
-                    self.out.push_str("]");
+                    self.out.push(']');
                 } else if is_caption(content) {
                     let _ = write!(
                         self.out,

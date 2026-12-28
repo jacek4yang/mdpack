@@ -7,6 +7,14 @@
 //! declaration is refused (no entity expansion of any kind).
 
 pub mod agent;
+pub mod diff;
+pub mod pkg;
+pub mod plan;
+pub mod props;
+pub mod select;
+pub mod semantic;
+pub mod validate;
+pub mod xml;
 
 use std::collections::HashSet;
 use std::io::{Read, Seek, Write};

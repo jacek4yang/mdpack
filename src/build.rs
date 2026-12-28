@@ -199,15 +199,15 @@ pub fn prepare(dir: &Path, mode: Option<Mode>) -> Result<Prepared, Diagnostic> {
         lines.pop();
         markdown.push_str(&bib);
     }
-    if let Some(min) = project.template.as_ref().and_then(|t| t.spec.checks.min_references) {
-        if cited.len() < min {
-            diagnostics.push(
-                Diagnostic::new("cite.too_few", sev, format!("{} references are cited", cited.len()))
-                    .expected(format!(">= {min}"))
-                    .observed(cited.len().to_string())
-                    .repair("Cite the sources the text relies on with [@key].", "source"),
-            );
-        }
+    if let Some(min) = project.template.as_ref().and_then(|t| t.spec.checks.min_references)
+        && cited.len() < min
+    {
+        diagnostics.push(
+            Diagnostic::new("cite.too_few", sev, format!("{} references are cited", cited.len()))
+                .expected(format!(">= {min}"))
+                .observed(cited.len().to_string())
+                .repair("Cite the sources the text relies on with [@key].", "source"),
+        );
     }
 
     // Front matter.

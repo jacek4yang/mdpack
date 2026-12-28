@@ -158,9 +158,10 @@ impl Project {
             })?),
             None => None,
         };
-        if let (Some(t), Some(want)) = (&template, &settings.template_version) {
-            if !t.info.version.starts_with(want.as_str()) {
-                problems.push(
+        if let (Some(t), Some(want)) = (&template, &settings.template_version)
+            && !t.info.version.starts_with(want.as_str())
+        {
+            problems.push(
                     Diagnostic::error(
                         "template.version",
                         format!("the project asks for template version {want}, this mdpack has {}", t.info.version),
@@ -169,7 +170,6 @@ impl Project {
                     .observed(t.info.version.clone())
                     .repair("Update template_version after reviewing the template's changes, or use a matching mdpack.", "project"),
                 );
-            }
         }
         // Config: defaults <- template [config] <- project tables.
         let mut merged = template.as_ref().map(|t| t.config.clone()).unwrap_or_default();
@@ -343,10 +343,10 @@ impl Project {
     pub fn value_placeholders(&self) -> Vec<String> {
         let mut out = Vec::new();
         walk(&self.values, String::new(), &mut |path, v| {
-            if let Value::String(s) = v {
-                if s.contains(PLACEHOLDER) {
-                    out.push(path.to_owned());
-                }
+            if let Value::String(s) = v
+                && s.contains(PLACEHOLDER)
+            {
+                out.push(path.to_owned());
             }
         });
         out

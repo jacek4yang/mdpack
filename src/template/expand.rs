@@ -79,10 +79,10 @@ pub fn component(template: &Template, name: &str, values: &Value) -> Result<Opti
         return Err(format!("unknown component {name}"));
     };
     let scope = Scope { values, locals: BTreeMap::new() };
-    if let Some(w) = &c.when {
-        if !Condition::parse(w)?.eval(&scope) {
-            return Ok(None);
-        }
+    if let Some(w) = &c.when
+        && !Condition::parse(w)?.eval(&scope)
+    {
+        return Ok(None);
     }
     let mut out = Vec::new();
     let mut counter = Counter::default();
@@ -154,10 +154,10 @@ fn items(
         if out.len() > MAX_NODES {
             return Err(format!("{prefix}: expansion produced more than {MAX_NODES} paragraphs"));
         }
-        if let Some(w) = &item.when {
-            if !Condition::parse(w)?.eval(scope) {
-                continue;
-            }
+        if let Some(w) = &item.when
+            && !Condition::parse(w)?.eval(scope)
+        {
+            continue;
         }
         let role = item.role.clone().unwrap_or_else(|| item.kind.clone());
         match item.kind.as_str() {
@@ -562,7 +562,7 @@ mod tests {
         let runs = markup("**A**b^{1}");
         assert_eq!(runs.len(), 3);
         assert!(runs[0].bold && runs[2].sup && runs[2].text == "1");
-        assert!(Condition::parse("papers.len > 1").unwrap().eval(&s) == false);
+        assert!(!Condition::parse("papers.len > 1").unwrap().eval(&s));
         assert!(Condition::parse("papers.len == 1").unwrap().eval(&s));
         assert!(Condition::parse("!meta.doi").unwrap().eval(&s));
         assert!(Condition::parse("rm -rf").is_err());

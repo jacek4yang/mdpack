@@ -223,8 +223,8 @@ impl Diagnostic {
     /// `scope`: where the fix belongs: `source`, `project`, `template`,
     /// `docx`, `environment` or `human`.
     pub fn repair(mut self, description: impl Into<String>, scope: &str) -> Self {
-        self.repair =
-            Some(Repair { description: description.into(), scope: Some(scope.into()), suggestion: None });
+        let suggestion = self.repair.take().and_then(|r| r.suggestion);
+        self.repair = Some(Repair { description: description.into(), scope: Some(scope.into()), suggestion });
         self
     }
 

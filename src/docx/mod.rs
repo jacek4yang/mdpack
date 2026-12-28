@@ -164,6 +164,7 @@ pub(crate) fn convert_mapped<W: Write + std::io::Seek>(
     convert_inner(source, base_dir, cfg, modified, w, diag, Some((groups, notes)), &Extras::default())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn convert_inner<W: Write + std::io::Seek>(
     source: &str,
     base_dir: &Path,
@@ -297,10 +298,10 @@ fn convert_inner<W: Write + std::io::Seek>(
 }
 
 fn with_styles(mut xml: String, extra: &str) -> String {
-    if !extra.is_empty() {
-        if let Some(at) = xml.rfind("</w:styles>") {
-            xml.insert_str(at, extra);
-        }
+    if !extra.is_empty()
+        && let Some(at) = xml.rfind("</w:styles>")
+    {
+        xml.insert_str(at, extra);
     }
     xml
 }

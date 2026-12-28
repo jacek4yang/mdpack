@@ -599,10 +599,10 @@ fn check_items(items: &[Item], spec: &Spec, at: &str, depth: &mut usize) -> Resu
     }
     for (i, item) in items.iter().enumerate() {
         let here = format!("{at}.items[{i}]");
-        if let Some(s) = &item.style {
-            if !spec.styles.contains_key(s) {
-                return Err(format!("{here}: unknown style {s}"));
-            }
+        if let Some(s) = &item.style
+            && !spec.styles.contains_key(s)
+        {
+            return Err(format!("{here}: unknown style {s}"));
         }
         if let Some(w) = &item.when {
             expand::Condition::parse(w).map_err(|e| format!("{here}.when: {e}"))?;

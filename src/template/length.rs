@@ -24,7 +24,7 @@ impl TryFrom<LengthInput> for Length {
 
     fn try_from(v: LengthInput) -> Result<Self, String> {
         match v {
-            LengthInput::Number(n) if n == 0.0 => Ok(Self::Pt(0.0)),
+            LengthInput::Number(0.0) => Ok(Self::Pt(0.0)),
             LengthInput::Number(n) => Err(format!("length {n} needs a unit, for example \"{n}pt\"")),
             LengthInput::Text(t) => Self::parse(&t),
         }

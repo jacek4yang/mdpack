@@ -1,0 +1,24 @@
+{
+  "schema": "mdpack.patch/1",
+  "description": "Low-level edits by structural path on the first body table: widen the left cell margin from 90 to 120 twentieths of a point, and add accessible table alt text after w:tblLook. Paths match by namespace URI, so they work whatever prefixes the file uses. Replace base_sha256 with the value a dry run prints for your file.",
+  "base_sha256": "REPLACE_WITH_THE_SHA256_OF_YOUR_DOCX_0000000000000000000000000000",
+  "allowed_parts": ["word/document.xml"],
+  "edits": [
+    {
+      "id": "cell-margin",
+      "select": {"xpath": "/w:document/w:body/w:tbl[1]/w:tblPr/w:tblCellMar/w:left/@w:w"},
+      "expect": {"text": "90"},
+      "op": "set_attr",
+      "value": "120",
+      "verify": [{"select": {"xpath": "/w:document/w:body/w:tbl[1]/w:tblPr/w:tblCellMar/w:left"}, "xpath": "@w:w", "equals": "120"}]
+    },
+    {
+      "id": "table-alt-text",
+      "select": {"xpath": "/w:document/w:body/w:tbl[1]/w:tblPr/w:tblLook"},
+      "op": "insert",
+      "position": "after",
+      "xml": "<w:tblCaption w:val=\"Comparison of surveyed methods\"/>",
+      "verify": [{"select": {"xpath": "/w:document/w:body/w:tbl[1]/w:tblPr"}, "xpath": "w:tblCaption/@w:val", "equals": "Comparison of surveyed methods"}]
+    }
+  ]
+}

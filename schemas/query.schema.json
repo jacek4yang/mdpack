@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mdpack.query/1",
+  "title": "mdpack DOCX selector",
+  "description": "A selector names nodes in a DOCX. Give it to `mdpack query FILE --selector SEL`, or as `select` in a patch plan. As a string it is either a structural path starting with `/`, or `key=value` pairs joined by `;` (for example `role=figure.caption;text~=overview`). As an object it uses the keys below. Semantic keys are combined with AND. Paths are namespace-aware: prefixes are bound by URI, so `w:` matches any prefix the file uses for the WordprocessingML namespace.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "part": {"type": "string", "description": "Package part to search, e.g. word/document.xml (default: the main document)."},
+    "xpath": {"type": "string", "description": "Structural path: / and // steps, name tests (p:local, Q{uri}local, *), @attr, text(), . and .., predicates [n], [last()], [@a='v'], [contains(., 'x')], [starts-with(...)], [ends-with(...)], [not(...)], and/or. Positions count among the step's matches for each context node."},
+    "role": {"type": "string", "description": "Semantic role or a dotted prefix of one: heading.1, title, subtitle, abstract, figure, figure.caption, table.caption, equation, toc.entry, toc.heading, reference, table.cell, textbox, body, empty, or a template node id such as cover.core_paper.title."},
+    "id": {"type": "string", "description": "Template node id from the build sidecar (out/.mdpack/build.json)."},
+    "label": {"type": "string", "description": "Cross-reference label such as fig:overview, tbl:related, sec:background, eq:loss."},
+    "bookmark": {"type": "string", "description": "Exact bookmark name."},
+    "style": {"type": "string", "description": "Paragraph style id or style name."},
+    "style_def": {"type": "string", "description": "Select the style definition itself in word/styles.xml."},
+    "text": {"type": "string", "description": "Visible paragraph text equals this."},
+    "text~": {"type": "string", "description": "Visible text contains this (also text_contains)."},
+    "text^": {"type": "string", "description": "Visible text starts with this (also text_starts)."},
+    "text$": {"type": "string", "description": "Visible text ends with this (also text_ends)."},
+    "heading": {"type": "string", "description": "The heading itself, matched by its path suffix: 'Methods' or 'Results > Ablation'."},
+    "under": {"type": "string", "description": "Paragraphs below the heading with this path suffix."},
+    "table": {"type": "integer", "minimum": 1, "description": "Table number in document order; alone it selects the w:tbl."},
+    "cell": {"type": "string", "pattern": "^[0-9]+,[0-9]+$", "description": "Row,column (1-based, merged columns counted by grid); selects the w:tc."},
+    "section": {"type": "integer", "minimum": 1, "description": "Section number; alone it selects its w:sectPr."},
+    "header": {"enum": ["default", "first", "even"], "description": "With section: that section's header part."},
+    "footer": {"enum": ["default", "first", "even"], "description": "With section: that section's footer part."},
+    "index": {"type": "integer", "minimum": 1, "description": "Keep only the n-th match."},
+    "namespaces": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Extra prefix to URI bindings for xpath."}
+  }
+}

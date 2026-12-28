@@ -61,6 +61,11 @@ missing_debug_implementations = "warn"
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }
+# Agent commands return a full Diagnostic as their error so that every failure
+# carries a code, a location and a repair. Errors end a command; they are not
+# on a hot path, so their size does not matter.
+result_large_err = "allow"
+large_enum_variant = "allow"
 
 [profile.release]
 codegen-units = 8

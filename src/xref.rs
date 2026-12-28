@@ -254,8 +254,7 @@ fn classify(lines: &[&str]) -> Vec<LineKind> {
                 continue;
             }
         }
-        if t.starts_with("$$") {
-            let rest = &t[2..];
+        if let Some(rest) = t.strip_prefix("$$") {
             math = !rest.trim_end().ends_with("$$") || rest.trim().is_empty();
             out.push(LineKind::Math);
             continue;
@@ -387,10 +386,10 @@ pub fn resolve(source: &str, scheme: &Scheme, bib_keys: &[String]) -> Resolved {
                     for (k, l) in text.split('\n').enumerate() {
                         rewrites.insert(start + k, l.to_owned());
                     }
-                    if let Some(t) = target {
-                        if targets.insert(t.label.clone(), t.clone()).is_some() {
-                            res.problems.push((start, duplicate(&t.label)));
-                        }
+                    if let Some(t) = target
+                        && targets.insert(t.label.clone(), t.clone()).is_some()
+                    {
+                        res.problems.push((start, duplicate(&t.label)));
                     }
                 }
                 pending_figure = None;
@@ -443,34 +442,34 @@ pub fn resolve(source: &str, scheme: &Scheme, bib_keys: &[String]) -> Resolved {
         }
         // Figure with its label on the image: ![Caption](a.png){#fig:x}
         if is_image_line(line) {
-            if let Some((img, label)) = trailing_label(line) {
-                if label.starts_with("fig:") {
-                    let caption = image_alt(img).unwrap_or_default();
-                    let number = counters.next(Kind::Figure, scheme);
-                    let name = bookmark("fig", &label[4..]);
-                    let cap = format!(
-                        "[{} {number}](mdpack:seq:{}:{name})\u{3000}{}",
-                        names.figure, names.figure, caption
-                    );
-                    rewrites.insert(i, img.to_owned());
-                    inserts_after.insert(i, cap);
-                    let t = Target {
-                        kind: Kind::Figure,
-                        label: label.to_owned(),
-                        text: format!("{} {number}", names.figure),
-                        number,
-                        bookmark: name,
-                        line: i,
-                        caption: caption.to_owned(),
-                    };
-                    if targets.insert(label.to_owned(), t).is_some() {
-                        res.problems.push((i, duplicate(label)));
-                    }
-                    pending_figure = None;
-                    prev_nonblank = Some(i);
-                    i += 1;
-                    continue;
+            if let Some((img, label)) = trailing_label(line)
+                && label.starts_with("fig:")
+            {
+                let caption = image_alt(img).unwrap_or_default();
+                let number = counters.next(Kind::Figure, scheme);
+                let name = bookmark("fig", &label[4..]);
+                let cap = format!(
+                    "[{} {number}](mdpack:seq:{}:{name})\u{3000}{}",
+                    names.figure, names.figure, caption
+                );
+                rewrites.insert(i, img.to_owned());
+                inserts_after.insert(i, cap);
+                let t = Target {
+                    kind: Kind::Figure,
+                    label: label.to_owned(),
+                    text: format!("{} {number}", names.figure),
+                    number,
+                    bookmark: name,
+                    line: i,
+                    caption: caption.to_owned(),
+                };
+                if targets.insert(label.to_owned(), t).is_some() {
+                    res.problems.push((i, duplicate(label)));
                 }
+                pending_figure = None;
+                prev_nonblank = Some(i);
+                i += 1;
+                continue;
             }
             pending_figure = Some(i);
             prev_nonblank = Some(i);
@@ -506,10 +505,10 @@ pub fn resolve(source: &str, scheme: &Scheme, bib_keys: &[String]) -> Resolved {
                 let (word, pre) =
                     if kind == Kind::Figure { (names.figure, "fig") } else { (names.table, "tbl") };
                 let lbl = label.map(str::to_owned).unwrap_or_else(|| format!("{pre}:auto-{number}"));
-                if let Some(l) = label {
-                    if !l.starts_with(&format!("{pre}:")) {
-                        res.problems.push((i, bad_label(l, &format!("{pre}:"))));
-                    }
+                if let Some(l) = label
+                    && !l.starts_with(&format!("{pre}:"))
+                {
+                    res.problems.push((i, bad_label(l, &format!("{pre}:"))));
                 }
                 let name = bookmark(pre, lbl.split_once(':').map_or(lbl.as_str(), |x| x.1));
                 rewrites.insert(i, format!("[{word} {number}](mdpack:seq:{word}:{name})\u{3000}{caption}"));
@@ -754,14 +753,15 @@ fn references(
             }
         }
         // Inline math.
-        if c == '$' && prev != '\\' {
-            if let Some(end) = line[i + 1..].find('$') {
-                let stop = i + 1 + end + 1;
-                out.push_str(&line[i..stop]);
-                i = stop;
-                prev = '$';
-                continue;
-            }
+        if c == '$'
+            && prev != '\\'
+            && let Some(end) = line[i + 1..].find('$')
+        {
+            let stop = i + 1 + end + 1;
+            out.push_str(&line[i..stop]);
+            i = stop;
+            prev = '$';
+            continue;
         }
         if c == '\\' && i + 1 < line.len() {
             let next = line[i + 1..].chars().next().unwrap_or(' ');
@@ -772,22 +772,23 @@ fn references(
             continue;
         }
         // Citation group: [@a; @b]
-        if c == '[' && line[i..].starts_with("[@") {
-            if let Some(end) = line[i..].find(']') {
-                let inner = &line[i + 1..i + end];
-                let keys: Vec<&str> =
-                    inner.split([';', ',']).map(str::trim).filter_map(|k| k.strip_prefix('@')).collect();
-                let looks = !keys.is_empty()
-                    && keys.iter().all(|k| {
-                        !k.is_empty() && k.chars().all(|c| c.is_alphanumeric() || "_-:.".contains(c))
-                    })
-                    && !line[i + end + 1..].starts_with('(');
-                if looks && keys.iter().all(|k| !k.contains(':') || !targets.contains_key(*k)) {
-                    out.push_str(&citation(&keys, n, res, cite_numbers, cite_uses, known, scheme));
-                    i += end + 1;
-                    prev = ']';
-                    continue;
-                }
+        if c == '['
+            && line[i..].starts_with("[@")
+            && let Some(end) = line[i..].find(']')
+        {
+            let inner = &line[i + 1..i + end];
+            let keys: Vec<&str> =
+                inner.split([';', ',']).map(str::trim).filter_map(|k| k.strip_prefix('@')).collect();
+            let looks = !keys.is_empty()
+                && keys
+                    .iter()
+                    .all(|k| !k.is_empty() && k.chars().all(|c| c.is_alphanumeric() || "_-:.".contains(c)))
+                && !line[i + end + 1..].starts_with('(');
+            if looks && keys.iter().all(|k| !k.contains(':') || !targets.contains_key(*k)) {
+                out.push_str(&citation(&keys, n, res, cite_numbers, cite_uses, known, scheme));
+                i += end + 1;
+                prev = ']';
+                continue;
             }
         }
         // Cross-reference: @fig:x
@@ -799,20 +800,17 @@ fn references(
                 .map_or(rest.len(), |(j, _)| j);
             let mut label = &rest[..len];
             label = label.trim_end_matches(['.', ':', '-']);
-            if let Some((prefix, _)) = label.split_once(':') {
-                if let Some(kind) = Kind::from_prefix(prefix) {
-                    match targets.get(label) {
-                        Some(t) => {
-                            out.push_str(&reference_link(t, names));
-                            res.references.push(Reference {
-                                label: label.to_owned(),
-                                line: n,
-                                resolved: true,
-                            });
-                        }
-                        None => {
-                            let _ = kind;
-                            res.problems.push((
+            if let Some((prefix, _)) = label.split_once(':')
+                && let Some(kind) = Kind::from_prefix(prefix)
+            {
+                match targets.get(label) {
+                    Some(t) => {
+                        out.push_str(&reference_link(t, names));
+                        res.references.push(Reference { label: label.to_owned(), line: n, resolved: true });
+                    }
+                    None => {
+                        let _ = kind;
+                        res.problems.push((
                                 n,
                                 Diagnostic::error("xref.missing_label", format!("reference to undefined label {label}"))
                                     .id(label)
@@ -821,18 +819,13 @@ fn references(
                                         "source",
                                     ),
                             ));
-                            res.references.push(Reference {
-                                label: label.to_owned(),
-                                line: n,
-                                resolved: false,
-                            });
-                            let _ = write!(out, "**??{}**", escape_md(label));
-                        }
+                        res.references.push(Reference { label: label.to_owned(), line: n, resolved: false });
+                        let _ = write!(out, "**??{}**", escape_md(label));
                     }
-                    i += 1 + label.len();
-                    prev = 'x';
-                    continue;
                 }
+                i += 1 + label.len();
+                prev = 'x';
+                continue;
             }
         }
         out.push(c);

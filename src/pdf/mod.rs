@@ -475,9 +475,11 @@ mod ttf_permissions {
 }
 
 pub fn measure(doc: &PagedDocument) -> Measured {
-    let mut m = Measured::default();
-    m.page_sizes = doc.pages().iter().map(|p| (p.frame.width().to_pt(), p.frame.height().to_pt())).collect();
-    m.ink = vec![false; doc.pages().len()];
+    let mut m = Measured {
+        page_sizes: doc.pages().iter().map(|p| (p.frame.width().to_pt(), p.frame.height().to_pt())).collect(),
+        ink: vec![false; doc.pages().len()],
+        ..Measured::default()
+    };
     let mut walk = Walk { m: &mut m, page: 0, open: Vec::new() };
     for (i, page) in doc.pages().iter().enumerate() {
         walk.page = i;
@@ -486,10 +488,10 @@ pub fn measure(doc: &PagedDocument) -> Measured {
     // A page has ink when a labelled block of the document sits on it.
     for pages in m.boxes.values() {
         for (p, r) in pages {
-            if r[2] > r[0] || r[3] > r[1] {
-                if let Some(x) = m.ink.get_mut(*p) {
-                    *x = true;
-                }
+            if (r[2] > r[0] || r[3] > r[1])
+                && let Some(x) = m.ink.get_mut(*p)
+            {
+                *x = true;
             }
         }
     }
@@ -620,19 +622,25 @@ fn checks(
         let label = format!("mdp-c-{}", writer::label_name(&c.component));
         let (Some(first), Some(last)) = (first_page(&label), last_page(&label)) else { continue };
         let span = last - first + 1;
-        if let Some(max) = c.max_pages {
-            if span > max as usize {
-                // Which nodes landed past the budget.
-                let spilled: Vec<String> = written
-                    .marked
-                    .iter()
-                    .filter(|mk| mk.kind.starts_with("template.") && mk.kind != "template.component")
-                    .filter(|mk| mk.label.starts_with("mdp-n-") && c.nodes.iter().any(|n| matches!(n, crate::template::expand::Node::Para { id, .. } if *id == mk.id)))
-                    .filter(|mk| first_page(&mk.label).is_some_and(|p| p >= first + max as usize))
-                    .map(|mk| mk.id.clone())
-                    .collect();
-                let at = m.boxes.get(&label).and_then(|b| b.get(&last)).copied();
-                out.push(on(
+        if let Some(max) = c.max_pages
+            && span > max
+        {
+            // Which nodes landed past the budget.
+            let spilled: Vec<String> = written
+                .marked
+                .iter()
+                .filter(|mk| mk.kind.starts_with("template.") && mk.kind != "template.component")
+                .filter(|mk| {
+                    mk.label.starts_with("mdp-n-")
+                        && c.nodes.iter().any(
+                            |n| matches!(n, crate::template::expand::Node::Para { id, .. } if *id == mk.id),
+                        )
+                })
+                .filter(|mk| first_page(&mk.label).is_some_and(|p| p >= first + max))
+                .map(|mk| mk.id.clone())
+                .collect();
+            let at = m.boxes.get(&label).and_then(|b| b.get(&last)).copied();
+            out.push(on(
                     Diagnostic::new("layout.component_overflow", hard, format!("{} takes {span} pages; the template allows {max}", c.component))
                         .rule(format!("components.{}.max_pages", c.component))
                         .expected(format!("at most {max} page(s)"))
@@ -646,7 +654,6 @@ fn checks(
                     last,
                     at,
                 ));
-            }
         }
     }
 

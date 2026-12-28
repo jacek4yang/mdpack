@@ -135,7 +135,7 @@ impl Args {
         self.options.iter().any(|(n, _)| n == name)
     }
 
-    fn known(&self, allowed: &[&str]) -> Result<(), String> {
+    pub(crate) fn known(&self, allowed: &[&str]) -> Result<(), String> {
         for (n, _) in &self.options {
             if !allowed.contains(&n.as_str()) && !matches!(n.as_str(), "h" | "help") {
                 return Err(format!("unknown option --{n}"));
@@ -144,7 +144,7 @@ impl Args {
         Ok(())
     }
 
-    fn one(&self, what: &str) -> Result<&str, String> {
+    pub(crate) fn one(&self, what: &str) -> Result<&str, String> {
         match self.positional.as_slice() {
             [one] => Ok(one),
             [] => Err(format!("missing {what}")),
@@ -255,14 +255,14 @@ fn filter(e: &mut Envelope, c: &Common) {
         .collect();
     let matched = kept.len();
     kept = kept.into_iter().skip(c.offset).take(c.limit.unwrap_or(usize::MAX)).collect();
-    if matched != total || c.offset > 0 || c.limit.is_some() {
-        if let Value::Object(m) = &mut e.data {
-            m.insert(
-                "diagnostics_page".into(),
-                json!({"total": total, "matched": matched, "offset": c.offset, "returned": kept.len(),
+    if (matched != total || c.offset > 0 || c.limit.is_some())
+        && let Value::Object(m) = &mut e.data
+    {
+        m.insert(
+            "diagnostics_page".into(),
+            json!({"total": total, "matched": matched, "offset": c.offset, "returned": kept.len(),
                        "next_offset": (c.offset + kept.len() < matched).then_some(c.offset + kept.len())}),
-            );
-        }
+        );
     }
     e.diagnostics = kept;
 }
@@ -292,10 +292,10 @@ fn human(e: &Envelope) {
             _ => String::new(),
         };
         println!("  {sev:<10} {}{place}: {}", d.code, d.message);
-        if let Some(r) = &d.repair {
-            if !r.description.is_empty() {
-                println!("             fix: {}", r.description);
-            }
+        if let Some(r) = &d.repair
+            && !r.description.is_empty()
+        {
+            println!("             fix: {}", r.description);
         }
     }
     if let Some(outs) = e.data.get("outputs").and_then(Value::as_array) {
