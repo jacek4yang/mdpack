@@ -414,6 +414,8 @@ fn check(a: &Args) -> Res {
         "references": prep.resolved.references.len(),
         "citations": prep.resolved.citations.len(),
     });
+    #[allow(unused_mut)]
+    let mut placement: Option<Value> = None;
     #[cfg(feature = "pdf")]
     if !a.flag("no-layout") {
         let cfg = prep.config();
@@ -421,11 +423,12 @@ fn check(a: &Args) -> Res {
             Ok(r) => {
                 data["layout"] = json!({"pages": r.pages, "measured_by": crate::pdf::ENGINE});
                 diagnostics.extend(r.diagnostics);
+                placement = Some(r.placement);
             }
             Err(d) => diagnostics.push(d),
         }
     }
-    if let Some(course) = crate::course::project_checks(&prep) {
+    if let Some(course) = crate::course::project_checks_with(&prep, placement.as_ref()) {
         data["course"] = course.0;
         diagnostics.extend(course.1);
     }

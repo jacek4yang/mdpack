@@ -79,6 +79,9 @@ pub struct Settings {
     /// `system` (installed and bundled fonts), `portable` (bundled and
     /// project fonts only), `strict` (fail on any substitution).
     pub font_profile: Option<String>,
+    /// Recording plan (cue times, video, camera rectangle), relative to the
+    /// project. Default: `recording/cues.toml` when it exists.
+    pub recording: Option<String>,
 }
 
 /// One source file and where it sits in the assembled text.

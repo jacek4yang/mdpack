@@ -373,14 +373,19 @@ pub struct Checks {
     /// Plain-language checklist lines copied verbatim from the governing brief.
     pub brief: Vec<String>,
     pub min_references: Option<usize>,
+    /// Questions only a person can answer (originality, quality of argument).
+    pub review: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Budget {
     pub limit: usize,
-    /// Which count the limit applies to (see `course::count`).
+    /// Which count the limit applies to: prose, abstract_and_prose, captions,
+    /// table_cells, headings or visible (see `course::count`).
     pub scope: String,
+    /// Which figure of that count: `word` (default), `han` or `latin_words`.
+    pub metric: String,
     /// `guidance` warns; `limit` fails.
     pub mode: String,
 }

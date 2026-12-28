@@ -256,9 +256,15 @@ brief = [
   "Submit the PDF and an MP4 (720p or 1080p) on the Xidian learning platform before January 17, 2027.",
 ]
 
+review = [
+  "Is the survey your own work and writing?",
+  "Are the paper's published results kept apart from your own opinions and hypotheses?",
+]
+
 [checks.budget]
 limit = 3000
 scope = "prose"
+metric = "word"
 mode = "guidance"
 
 [checks.recording]

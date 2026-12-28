@@ -1,0 +1,48 @@
+# Seven synthetic cues ending at 159 seconds.
+[camera]
+x = 0.75
+y = 0.75
+width = 0.25
+height = 0.25
+
+[[cue]]
+start = "0:00"
+end = "0:15"
+title = "Opening"
+pages = [1]
+
+[[cue]]
+start = "0:15"
+end = "0:40"
+title = "Background"
+pages = [2]
+
+[[cue]]
+start = "0:40"
+end = "1:05"
+title = "Related work"
+pages = [2]
+
+[[cue]]
+start = "1:05"
+end = "1:45"
+title = "Core contributions"
+pages = [3]
+
+[[cue]]
+start = "1:45"
+end = "2:05"
+title = "Strengths and weaknesses"
+pages = [3]
+
+[[cue]]
+start = "2:05"
+end = "2:25"
+title = "Directions"
+pages = [4]
+
+[[cue]]
+start = "2:25"
+end = "2:39"
+title = "Conclusion"
+pages = [4]

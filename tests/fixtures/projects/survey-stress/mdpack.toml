@@ -1,0 +1,61 @@
+# Synthetic stress fixture for the xidian-cyber-survey template.
+# Every name, paper, venue and number here is invented for testing.
+[project]
+template = "xidian-cyber-survey"
+files = [
+  "content/00-abstract.md",
+  "content/01-background.md",
+  "content/02-related-work.md",
+  "content/03-contributions.md",
+  "content/04-assessment.md",
+  "content/05-directions.md",
+  "content/06-conclusion.md",
+]
+bibliography = "refs.bib"
+mode = "draft"
+output = "survey"
+
+[meta]
+title = "面向大语言模型智能体的提示注入防御研究综述：以一种合成的隔离执行框架为例"
+course = "网络空间安全前沿技术（示例课程）"
+date = "2026-12-28"
+
+[meta.student]
+name = "示例学生"
+id = "00000000000"
+school = "示例学院"
+major = "网络空间安全"
+class = "0000000"
+
+[[papers]]
+key = "core"
+title = "SandFence: Isolating Untrusted Tool Outputs from Planner State in Large Language Model Agents through Capability-Scoped Execution and Provenance Tracking"
+affiliations = [
+  "Example Institute of Technology, School of Computer Science",
+  "Synthetic University, Department of Information Security",
+  "Placeholder Research Laboratory for Trustworthy Systems",
+  "Fictional Academy of Sciences, Institute of Software",
+]
+authors = [
+  { name = "Alex Example", affiliations = [1] },
+  { name = "Bai Sample", affiliations = [1, 2] },
+  { name = "Casey Fixture", affiliations = [2] },
+  { name = "Dana Mock", affiliations = [3] },
+  { name = "Eli Stub", affiliations = [3, 4] },
+]
+venue = "Proceedings of the Example Symposium on Security and Privacy (ESSP)"
+year = 2026
+pages = "1201-1218"
+doi = "10.0000/essp.2026.00042"
+
+# Left empty on purpose: evidence comes from the student, offline.
+[papers.evidence]
+accepted_year = 0
+acceptance_source = ""
+edition = ""
+paper_type = ""
+track = ""
+ccf_category = ""
+ccf_list_version = ""
+ccf_list_source = ""
+relevance = ""
