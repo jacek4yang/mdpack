@@ -28,7 +28,7 @@ pub fn write_text(out: &mut String, text: &str, format: RunFormat, face: Face, c
     }
     let split = format.bold || format.italic || face == Face::Heading;
     // Nearly all text is plain; only these lead bytes start a shared character.
-    if !split && !(cjk && text.bytes().any(|b| matches!(b, 0xC2 | 0xE2))) {
+    if !(split || cjk && text.bytes().any(|b| matches!(b, 0xC2 | 0xE2))) {
         return run(out, text, format, face, Script::Auto, false, cfg);
     }
     segments(text, split, cjk, |range, script, hint| {

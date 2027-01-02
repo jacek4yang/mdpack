@@ -305,6 +305,10 @@ impl Body<'_> {
     }
 
     fn link_target(&mut self, dest: &str) -> String {
+        // Replay emitted URIs as data only. Never open a path from a manifest.
+        if let Some(uri) = self.env.links.targets.borrow().get(dest) {
+            return uri.clone();
+        }
         match self.env.resolver.resolve(dest, dest) {
             Target::File { path, suffix }
                 if self.env.links.dir.is_some()
@@ -312,7 +316,11 @@ impl Body<'_> {
                     && !std::path::Path::new(dest).is_absolute() =>
             {
                 if let Some(rel) = self.env.links.target(&path) {
-                    return uri(&(rel + &suffix));
+                    let url = uri(&(rel + &suffix));
+                    if !self.env.links.originals.is_empty() {
+                        self.env.links.targets.borrow_mut().insert(dest.to_owned(), url.clone());
+                    }
+                    return url;
                 }
                 self.warn(format!("cannot make a relative file link from the output directory: {dest}"));
             }

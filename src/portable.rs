@@ -44,6 +44,8 @@ struct Manifest {
     source_sha256: String,
     config: String,
     toc: bool,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    link_targets: std::collections::BTreeMap<String, String>,
     groups: Vec<SourceGroup>,
     group_hashes: HashMap<usize, String>,
     unmarked: Vec<String>,
@@ -289,6 +291,7 @@ pub fn create(options: &docx::Options, diag: &mut Diagnostics) -> Result<docx::S
     for (original, name) in packed.files {
         links.originals.entry(canonical(&project.join(name))?).or_insert(original);
     }
+    let extras = docx::Extras { links, ..Default::default() };
     let (doc, pictures) = docx::convert_mapped(
         source_no_bom,
         &project,
@@ -298,7 +301,7 @@ pub fn create(options: &docx::Options, diag: &mut Diagnostics) -> Result<docx::S
         diag,
         &mut groups,
         &mut notes,
-        links,
+        &extras,
     )?;
     for group in &mut groups {
         group.start += bom;
@@ -315,6 +318,7 @@ pub fn create(options: &docx::Options, diag: &mut Diagnostics) -> Result<docx::S
         source_sha256: digest(source.as_bytes()),
         config,
         toc: options.toc,
+        link_targets: extras.links.targets.into_inner(),
         groups,
         group_hashes: inspected.group_hashes,
         unmarked: inspected.unmarked,

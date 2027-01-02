@@ -7,7 +7,9 @@
   Windows fonts are not distributed. See [font setup](https://github.com/jacek4yang/mdpack/blob/v1.2.0/docs/fonts.md).
 - Local file links follow the DOCX output directory. Linked attachments must still be shared separately
   for a reader to open them directly. Pictures remain embedded.
-- Word and WPS desktop edit-and-save compatibility has not been verified.
+- Desktop Word (Windows and macOS), Word for the web and WPS have not been tested.
+  A LibreOffice Writer save on Linux removed embedded fonts. Regenerate from Markdown
+  or use `mdpack inspect report.docx --json` to check the final file before sharing.
 - Portable DOCX that embeds the Markdown project, its assets and configuration, restoring it byte for byte when the
   document is unedited.
 - Source-aware reconciliation of edited portable DOCX: blocks are matched by content, edits are patched into the

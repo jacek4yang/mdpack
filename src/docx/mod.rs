@@ -128,6 +128,8 @@ pub fn convert<W: Write + std::io::Seek>(
 pub struct LinkBase {
     pub dir: Option<PathBuf>,
     pub originals: std::collections::HashMap<PathBuf, PathBuf>,
+    /// Only links actually emitted, never absolute source or temporary paths.
+    pub targets: std::cell::RefCell<std::collections::BTreeMap<String, String>>,
 }
 
 impl LinkBase {
@@ -204,18 +206,9 @@ pub(crate) fn convert_mapped<W: Write + std::io::Seek>(
     diag: &mut Diagnostics,
     groups: &mut Vec<SourceGroup>,
     notes: &mut Vec<String>,
-    links: LinkBase,
+    extras: &Extras,
 ) -> Result<(W, usize)> {
-    convert_inner(
-        source,
-        base_dir,
-        cfg,
-        modified,
-        w,
-        diag,
-        Some((groups, notes)),
-        &Extras { links, ..Default::default() },
-    )
+    convert_inner(source, base_dir, cfg, modified, w, diag, Some((groups, notes)), extras)
 }
 
 #[allow(clippy::too_many_arguments)]

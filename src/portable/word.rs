@@ -863,7 +863,10 @@ pub(super) fn inlines(
                 .and_then(|id| d.rels.get(id))
                 .map(|p| p.0.clone())
                 .or_else(|| val(c, "anchor").map(|a| format!("#{a}")));
-            let sig = format!("link:{:?}:{}", target.as_deref().map(same_url), signature_of(&inner));
+            // LibreOffice may write literal Unicode instead of percent-encoded
+            // UTF-8. Compare URI spellings without decoding reserved delimiters.
+            let normalized = target.as_deref().map(same_url).map(crate::docx::package::uri);
+            let sig = format!("link:{normalized:?}:{}", signature_of(&inner));
             let md = pieces_markdown(&inner)
                 .ok()
                 .zip(target)

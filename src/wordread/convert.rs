@@ -417,7 +417,7 @@ impl<'d> Converter<'d> {
             }
             let outline =
                 wchild(p, "pPr").and_then(|ppr| wval(ppr, "outlineLvl")).and_then(|v| v.parse::<u8>().ok());
-            if !matches!(role, Role::Heading(_) | Role::Title) && !outline.is_some_and(|l| l < 9) {
+            if !matches!(role, Role::Heading(_) | Role::Title) && outline.is_none_or(|l| l >= 9) {
                 continue;
             }
             let text: String = p

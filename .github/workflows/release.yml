@@ -30,13 +30,62 @@ jobs:
     env:
       CARGO_BUILD_JOBS: 3
     steps:
+      - name: Preserve fixture line endings on Windows
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
       - name: Install Rust
         run: rustup toolchain install 1.95.0 --profile minimal
+      - name: Provide pinned open CJK faces to the offline tests only
+        shell: python
+        run: |
+          import os, pathlib, subprocess
+          root = pathlib.Path(os.environ["RUNNER_TEMP"]) / "mdpack-test-fonts"
+          root.mkdir(exist_ok=True)
+          base = "https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c"
+          for kind, expected in [("Sans", "dc15562470b4f842321894787a0d066879ccff8b"),
+                                 ("Serif", "cba8a4783cc38574ac7cda52cae7d9b4241c07a5")]:
+              name = f"Noto{kind}CJKsc-Regular.otf"
+              dst = root / name
+              url = f"{base}/{kind}/OTF/SimplifiedChinese/{name}"
+              subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", str(dst), url], check=True)
+              actual = subprocess.check_output(["git", "hash-object", "--no-filters", str(dst)], text=True).strip()
+              if actual != expected:
+                  raise SystemExit(f"Unexpected font contents: {name}")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              print(f"MDPACK_TEST_FONTS={root}", file=env)
+              print(f"MDPACK_FONT_DIR={root}", file=env)
       - name: Test
         env:
           CARGO_PROFILE_TEST_DEBUG: '0'
-        run: cargo +1.95.0 test --locked
+        run: cargo +1.95.0 test --locked --no-fail-fast
+      - name: Check installed Windows report fonts without uploading the document
+        if: runner.os == 'Windows'
+        shell: python
+        run: |
+          import json, os, pathlib, subprocess, tempfile
+          exe = pathlib.Path("target/debug/mdpack.exe").resolve()
+          system = pathlib.Path(os.environ["WINDIR"]) / "Fonts"
+          kit = {"body": ("simsun.ttc", "Noto Serif CJK SC"),
+                 "heading": ("simhei.ttf", "Noto Sans CJK SC"),
+                 "emphasis": ("simkai.ttf", "Noto Serif CJK SC"),
+                 "latin": ("times.ttf", "Noto Serif CJK SC"),
+                 "mono": ("consola.ttf", "Noto Sans CJK SC"),
+                 "math": ("cambria.ttc", "Noto Serif CJK SC")}
+          with tempfile.TemporaryDirectory() as d:
+              path = pathlib.Path(d)
+              config = ["[font]"]
+              for role, (name, fallback) in kit.items():
+                  if (system / name).is_file():
+                      print("Testing installed", name)
+                  else:
+                      print("Unavailable on this runner:", name)
+                      config.append(f'{role} = "{fallback}"')
+              (path / "mdpack.toml").write_text("\n".join(config), encoding="utf-8")
+              (path / "test.md").write_text("# Report\n\nText `code` and $x^2$.", encoding="utf-8")
+              subprocess.run([exe, "docx", "test.md", "--embed-fonts"], cwd=d, check=True)
+              info = json.loads(subprocess.check_output([exe, "inspect", "test.docx", "--json"], cwd=d))
+              print("Embedded faces:", info["content"]["embedded_font_parts"])
       - name: Build
         run: cargo +1.95.0 build --locked --release
       - name: Package and checksum

@@ -61,7 +61,10 @@ is embedded in full so the editor can insert characters not in the source.
 The writer checks OpenType OS/2 permissions and refuses missing regular faces,
 preview-only, restricted, bitmap-only, variable or invalid faces. It never
 relabels a substitute as the requested family. A viewer may still substitute
-fonts, and Windows Word and WPS pagination have not been verified.
+fonts. Desktop Word (Windows and macOS), Word for the web and WPS have not
+been tested for editing, saving or pagination. LibreOffice Writer removed
+embedded fonts on a DOCX save in a Linux test. Check the final file again
+with `inspect` after editing, or regenerate it from Markdown before submission.
 
 CLI inputs (`--font-dir PATH`, repeatable) precede project paths, then
 `MDPACK_FONT_DIR` (a PATH-style list of directories or ZIPs), the user font

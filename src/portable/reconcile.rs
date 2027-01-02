@@ -96,7 +96,7 @@ fn config(manifest: &Manifest) -> Result<Config> {
     Ok(cfg)
 }
 
-fn render(source: &str, project: &Path, cfg: &Config) -> Result<Rendering> {
+fn render(source: &str, project: &Path, cfg: &Config, extras: &docx::Extras) -> Result<Rendering> {
     let text = crate::markdown::strip_bom(source);
     let bom = source.len() - text.len();
     let mut groups = Vec::new();
@@ -111,7 +111,7 @@ fn render(source: &str, project: &Path, cfg: &Config) -> Result<Rendering> {
         &mut diag,
         &mut groups,
         &mut notes,
-        Default::default(),
+        extras,
     )?;
     for g in &mut groups {
         g.start += bom;
@@ -833,7 +833,9 @@ pub(super) fn reconcile<Rd: Read + Seek>(
     settings: &Settings,
 ) -> Result<Option<Outcome>> {
     let cfg = config(manifest)?;
-    let before = render(source, project, &cfg)?;
+    let extras = docx::Extras::default();
+    extras.links.targets.replace(manifest.link_targets.clone());
+    let before = render(source, project, &cfg, &extras)?;
     if before.groups.len() != manifest.groups.len()
         || before
             .groups
@@ -974,8 +976,8 @@ pub(super) fn reconcile<Rd: Read + Seek>(
         }
     }
     if std::env::var_os("MDPACK_DEBUG").is_some() {
-        for i in 0..cur.nodes.len() {
-            if matched[i].is_none() && !cur.toc[i] {
+        for (i, item) in matched.iter().enumerate() {
+            if item.is_none() && !cur.toc[i] {
                 let g = cur.hints[i];
                 let o = g.and_then(|g| group_nodes.get(&g)).map(|r| r.start);
                 let sig = |n: Node, d: &WordData| {
@@ -1004,9 +1006,9 @@ pub(super) fn reconcile<Rd: Read + Seek>(
                 .map_or(Label::New, Label::Group),
         })
         .collect();
-    for i in 0..labels.len() {
-        if cur.toc[i] {
-            labels[i] = Label::Generated;
+    for (label, toc) in labels.iter_mut().zip(&cur.toc) {
+        if *toc {
+            *label = Label::Generated;
         }
     }
     // An unlabelled block between two blocks of one group belongs to it.
@@ -1246,7 +1248,7 @@ pub(super) fn reconcile<Rd: Read + Seek>(
         let patched_items = built.1;
         stats = round;
         // Typeset what was recovered and compare it with the edited document.
-        let after = render(&text, project, &cfg)?;
+        let after = render(&text, project, &cfg, &extras)?;
         let mut after_zip = ZipArchive::new(Cursor::new(after.bytes.as_slice()))?;
         let mut after_data = WordData::load(&mut after_zip)?;
         after_data.note_labels =

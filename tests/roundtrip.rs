@@ -197,6 +197,7 @@ fn new_formatted_paragraph_is_written_from_word() {
     assert!(got.contains("Some *emphasis*, a [link][site]"), "{got}");
 }
 
+#[cfg(feature = "diagrams")]
 #[test]
 fn best_effort_reports_what_was_not_carried() {
     let t = tempfile::tempdir().unwrap();
@@ -214,4 +215,27 @@ fn best_effort_reports_what_was_not_carried() {
     assert!(got.contains("Text edited."), "{got}");
     let report = fs::read_to_string(p.join("out/mdpack-recovery.txt")).unwrap();
     assert!(report.contains("diagram"), "{report}");
+}
+
+#[test]
+fn rebased_link_and_footnote_survive_a_text_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path();
+    fs::create_dir(p.join("out")).unwrap();
+    fs::write(p.join("\u{6570} file.csv"), "a,b").unwrap();
+    fs::write(p.join("note.md"), "Before[^demo].\n\n[data](<\u{6570} file.csv>)\n\n[^demo]: Example.\n")
+        .unwrap();
+    ok(cli(p, &["docx", "note.md", "--portable", "-o", "out/base.docx"]));
+    ok(cli(p, &["unpack", "out/base.docx", "-o", "original"]));
+    edit(&p.join("out/base.docx"), &p.join("out/edit.docx"), |s| s.replace("Before", "After"));
+    fs::remove_file(p.join("\u{6570} file.csv")).unwrap();
+    edit_part(&p.join("out/edit.docx"), &p.join("out/resaved.docx"), "word/_rels/document.xml.rels", |s| {
+        assert!(s.contains("%E6%95%B0"));
+        s.replace("%E6%95%B0", "\u{6570}")
+    });
+    ok(cli(p, &["unpack", "out/resaved.docx", "-o", "recovered"]));
+    assert_eq!(
+        fs::read_to_string(p.join("recovered/note.md")).unwrap(),
+        fs::read_to_string(p.join("original/note.md")).unwrap().replace("Before", "After")
+    );
 }

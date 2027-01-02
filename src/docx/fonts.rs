@@ -64,9 +64,7 @@ pub fn resolve(cfg: &Fonts) -> Result<Vec<Embedded>> {
         }
         for (id, style) in slots.into_iter().zip(STYLES) {
             let Some(id) = id else { continue };
-            let result = db
-                .with_face_data(id, |bytes, index| editable(bytes, index))
-                .unwrap_or(Err("could not read font"));
+            let result = db.with_face_data(id, editable).unwrap_or(Err("could not read font"));
             match result {
                 Err(reason) => problems.push(format!("{family} {style}: {reason}")),
                 Ok(mut bytes) => {

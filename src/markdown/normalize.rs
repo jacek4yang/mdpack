@@ -547,7 +547,7 @@ fn math_blocks(source: &str, body: usize, map: &Map, tex: bool, edits: &mut Vec<
         let line = &source[pos..end];
         let start = pos;
         pos = end;
-        if !line.contains("$$") && !(tex && line.contains("\\[")) {
+        if !(line.contains("$$") || tex && line.contains("\\[")) {
             continue;
         }
         let p = prefix(line);

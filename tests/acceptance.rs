@@ -48,6 +48,10 @@ impl Scratch {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        // A clean runner may have no CJK fonts in its system image.
+        if let Some(fonts) = std::env::var_os("MDPACK_TEST_FONTS") {
+            cmd.env("MDPACK_FONT_DIR", fonts);
+        }
         let mut child = cmd.spawn().unwrap();
         if let Some(s) = stdin {
             child.stdin.take().unwrap().write_all(s.as_bytes()).unwrap();
