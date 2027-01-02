@@ -91,6 +91,8 @@ struct Rendering {
 fn config(manifest: &Manifest) -> Result<Config> {
     let mut cfg = Config::parse(&manifest.config).map_err(|e| err(format!("embedded configuration: {e}")))?;
     cfg.toc.enabled |= manifest.toc;
+    // Recovery compares the document structure, never loads the sender's fonts.
+    cfg.font.embed = false;
     Ok(cfg)
 }
 
@@ -109,6 +111,7 @@ fn render(source: &str, project: &Path, cfg: &Config) -> Result<Rendering> {
         &mut diag,
         &mut groups,
         &mut notes,
+        Default::default(),
     )?;
     for g in &mut groups {
         g.start += bom;

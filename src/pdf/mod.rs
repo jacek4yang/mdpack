@@ -15,7 +15,7 @@ pub mod fonts;
 pub mod writer;
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde_json::{Value, json};
 use typst::diag::{FileError, FileResult, SourceDiagnostic};
@@ -93,7 +93,7 @@ impl World for Doc {
 }
 
 /// Font profile and directories a project declares.
-pub fn font_setup(prep: &Prepared) -> (Profile, Vec<PathBuf>, Vec<Diagnostic>) {
+pub fn font_setup(prep: &Prepared) -> (Profile, Vec<Diagnostic>) {
     let mut diags = Vec::new();
     let s = &prep.project.settings;
     let profile = match s.font_profile.as_deref() {
@@ -108,12 +108,9 @@ pub fn font_setup(prep: &Prepared) -> (Profile, Vec<PathBuf>, Vec<Diagnostic>) {
             Profile::System
         }),
     };
-    let mut dirs = Vec::new();
     for d in &s.fonts {
         let p = prep.project.dir.join(d);
-        if p.is_dir() {
-            dirs.push(p);
-        } else {
+        if !p.exists() {
             diags.push(
                 Diagnostic::warning("font.dir_missing", format!("font directory {d} does not exist"))
                     .source(crate::project::MANIFEST, None)
@@ -121,7 +118,7 @@ pub fn font_setup(prep: &Prepared) -> (Profile, Vec<PathBuf>, Vec<Diagnostic>) {
             );
         }
     }
-    (profile, dirs, diags)
+    (profile, diags)
 }
 
 /// Font choices for a configuration, as diagnostics.
@@ -187,8 +184,11 @@ pub fn font_diagnostics(families: &fonts::Families, profile: Profile, final_buil
 
 /// Lays out a prepared project and exports the PDF.
 pub fn render(prep: &Prepared, cfg: &Config) -> Result<Rendered, Diagnostic> {
-    let (profile, dirs, mut diagnostics) = font_setup(prep);
-    let store = fonts::Store::new(profile, &dirs);
+    let (profile, mut diagnostics) = font_setup(prep);
+    let mut settings = cfg.font.clone();
+    settings.paths.retain(|p| p.exists());
+    let loaded = crate::fonts::local(&settings).map_err(|e| Diagnostic::error("font.load", e.to_string()))?;
+    let store = fonts::Store::new(profile, loaded);
     let families = store.resolve(cfg);
     let final_build = prep.mode == crate::project::Mode::Final;
     diagnostics.extend(font_diagnostics(&families, profile, final_build));

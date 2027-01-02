@@ -23,6 +23,7 @@ footer = "{page}"
 roman_front_matter = false    # pages up to the table of contents count i, ii, iii; the text restarts at 1
 
 [font]
+embed = false                 # embed all six editable font families in DOCX
 body = "宋体"                 # Chinese body text
 heading = "黑体"              # Chinese headings, bold text, table heads
 emphasis = "楷体"             # Chinese emphasis and quotations

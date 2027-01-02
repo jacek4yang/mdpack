@@ -612,7 +612,7 @@ pub fn settings_xml(cfg: &Config, update_fields: bool) -> String {
     }
     format!(
         "{HEAD}<w:settings {W} xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\">\
-         <w:zoom w:percent=\"100\"/><w:bordersDoNotSurroundHeader/><w:bordersDoNotSurroundFooter/>\
+         <w:zoom w:percent=\"100\"/>{embed}<w:bordersDoNotSurroundHeader/><w:bordersDoNotSurroundFooter/>\
          <w:defaultTabStop w:val=\"{tab}\"/>\
          <w:characterSpacingControl w:val=\"compressPunctuation\"/>{update}\
          <w:footnotePr>{notes}<w:footnote w:id=\"-1\"/><w:footnote w:id=\"0\"/></w:footnotePr>\
@@ -624,6 +624,8 @@ pub fn settings_xml(cfg: &Config, update_fields: bool) -> String {
          <m:naryLim m:val=\"undOvr\"/></m:mathPr>\
          <w:themeFontLang w:val=\"en-US\" w:eastAsia=\"zh-CN\"/>\
          <w:decimalSymbol w:val=\".\"/><w:listSeparator w:val=\",\"/></w:settings>",
+        embed =
+            if cfg.font.embed { r#"<w:embedTrueTypeFonts/><w:saveSubsetFonts w:val="false"/>"# } else { "" },
         tab = cfg.size.body.twips() * 2,
         update = if update_fields { "<w:updateFields w:val=\"true\"/>" } else { "" },
         notes = footnote_format(cfg),
@@ -650,6 +652,10 @@ const FONTS: &[FontInfo] = &[
 ];
 
 pub fn font_table_xml(cfg: &Config) -> String {
+    font_table_with_fonts(cfg, &[])
+}
+
+pub(super) fn font_table_with_fonts(cfg: &Config, embedded: &[super::fonts::Embedded]) -> String {
     let f = &cfg.font;
     // Fallback data for fonts that are not in the list, by role.
     let roles = [
@@ -660,7 +666,12 @@ pub fn font_table_xml(cfg: &Config) -> String {
         (&f.mono, ("00", "modern", "fixed")),
         (&f.math, ("00", "roman", "variable")),
     ];
-    let mut out = format!("{HEAD}<w:fonts {W}>");
+    let r = if embedded.is_empty() {
+        ""
+    } else {
+        r#" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships""#
+    };
+    let mut out = format!("{HEAD}<w:fonts {W}{r}>");
     let mut seen: Vec<&str> = Vec::new();
     for (name, fallback) in roles {
         if seen.contains(&name.as_str()) {
@@ -681,8 +692,18 @@ pub fn font_table_xml(cfg: &Config) -> String {
         };
         let _ = write!(
             out,
-            "<w:charset w:val=\"{charset}\"/><w:family w:val=\"{family}\"/><w:pitch w:val=\"{pitch}\"/></w:font>"
+            "<w:charset w:val=\"{charset}\"/><w:family w:val=\"{family}\"/><w:pitch w:val=\"{pitch}\"/>"
         );
+        for (i, face) in embedded.iter().enumerate().filter(|(_, e)| &e.family == name) {
+            let _ = write!(
+                out,
+                r#"<w:embed{} r:id="rId{}" w:fontKey="{}" w:subsetted="false"/>"#,
+                face.style,
+                i + 1,
+                face.key
+            );
+        }
+        out.push_str("</w:font>");
     }
     out.push_str("</w:fonts>");
     out

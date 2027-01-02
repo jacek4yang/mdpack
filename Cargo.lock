@@ -1708,11 +1708,12 @@ dependencies = [
 
 [[package]]
 name = "mdpack"
-version = "1.2.0-dev"
+version = "1.2.0"
 dependencies = [
  "base64 0.23.1",
  "biblatex",
  "emojis",
+ "fontdb 0.23.0",
  "image",
  "imagesize 0.15.0",
  "jiff",

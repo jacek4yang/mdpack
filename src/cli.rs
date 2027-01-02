@@ -73,6 +73,9 @@ OPTIONS:
     -c, --config <FILE>   Style configuration. Default: mdpack.toml next to the document,
                           then ~/.config/mdpack/config.toml (%APPDATA%\\mdpack on Windows)
         --portable        Embed the Markdown project and source map in the DOCX
+        --embed-fonts     Embed all configured font families for editing
+        --no-embed-fonts  Override font.embed in the configuration
+        --font-dir PATH   Extra local font directory or ZIP (repeatable)
         --toc             Insert a table of contents
         --print-config    Print the default configuration with comments and exit
         --strict          Fail if anything is missing or only approximated
@@ -165,6 +168,9 @@ fn parse_docx(args: impl IntoIterator<Item = OsString>) -> Result<Command> {
             Short('c') | Long("config") => options.config = Some(parser.value()?.into()),
             Long("toc") => options.toc = true,
             Long("portable") => options.portable = true,
+            Long("embed-fonts") => options.embed_fonts = Some(true),
+            Long("no-embed-fonts") => options.embed_fonts = Some(false),
+            Long("font-dir") => options.font_dirs.push(parser.value()?.into()),
             Long("strict") => options.strict = true,
             Short('q') | Long("quiet") => quiet = true,
             Value(v) => set_input(&mut input, v)?,

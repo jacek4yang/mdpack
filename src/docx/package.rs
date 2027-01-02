@@ -141,6 +141,7 @@ pub struct Parts<'a> {
     pub styles: String,
     pub settings: String,
     pub font_table: String,
+    pub(crate) embedded: Vec<super::fonts::Embedded>,
     pub numbering: String,
     pub header: Option<String>,
     pub footer: Option<String>,
@@ -168,10 +169,14 @@ impl<W: Write + Seek> Package<W> {
     ///
     /// All timestamps derive from `modified`, so equal input gives equal output.
     pub fn begin(w: W, modified: Option<SystemTime>) -> Result<Self> {
+        Self::begin_with_fonts(w, modified, false)
+    }
+
+    pub(super) fn begin_with_fonts(w: W, modified: Option<SystemTime>, fonts: bool) -> Result<Self> {
         let fallback = Timestamp::from_second(315_532_800).expect("1980-01-01 is in range");
         let modified = modified.and_then(|t| Timestamp::try_from(t).ok()).unwrap_or(fallback);
         let mut package = Self { zip: ZipWriter::new(w), time: dos_time(modified), modified };
-        package.part("[Content_Types].xml", &content_types())?;
+        package.part("[Content_Types].xml", &content_types(fonts))?;
         package.part("_rels/.rels", &root_relations())?;
         package.open("word/document.xml", CompressionMethod::Deflated, 0)?;
         write!(package.zip, "{XML}<w:document {NAMESPACES}><w:body>")?;
@@ -190,6 +195,16 @@ impl<W: Write + Seek> Package<W> {
         self.part("word/styles.xml", &parts.styles)?;
         self.part("word/settings.xml", &parts.settings)?;
         self.part("word/fontTable.xml", &parts.font_table)?;
+        if !parts.embedded.is_empty() {
+            let mut rels = Relations::default();
+            for (i, font) in parts.embedded.into_iter().enumerate() {
+                let file = format!("fonts/font{}.odttf", i + 1);
+                rels.add("font", &file, false);
+                self.open(&format!("word/{file}"), CompressionMethod::Deflated, font.bytes.len() as u64)?;
+                self.zip.write_all(&font.bytes)?;
+            }
+            self.part("word/_rels/fontTable.xml.rels", &relations(&rels, ""))?;
+        }
         self.part("word/numbering.xml", &parts.numbering)?;
         self.part("word/footnotes.xml", &footnotes(&parts.footnotes))?;
         if !parts.footnote_relations.is_empty() {
@@ -268,7 +283,7 @@ fn dos_time(t: Timestamp) -> DateTime {
         .unwrap_or_default()
 }
 
-fn content_types() -> String {
+fn content_types(fonts: bool) -> String {
     let mut out =
         format!("{XML}<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">");
     for (extension, mime) in [
@@ -284,6 +299,9 @@ fn content_types() -> String {
         ("wmf", "image/x-wmf"),
     ] {
         let _ = write!(out, "<Default Extension=\"{extension}\" ContentType=\"{mime}\"/>");
+    }
+    if fonts {
+        out.push_str(r#"<Default Extension="odttf" ContentType="application/vnd.openxmlformats-officedocument.obfuscatedFont"/>"#);
     }
     for (part, kind) in [
         ("document", "document.main"),

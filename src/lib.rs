@@ -20,6 +20,7 @@ pub mod diag;
 pub mod diagram;
 pub mod docx;
 pub mod error;
+mod fonts;
 pub mod fsutil;
 pub mod markdown;
 pub mod math;

@@ -4,6 +4,7 @@ pub mod body;
 pub mod code;
 mod drawing;
 pub mod equation;
+pub(crate) mod fonts;
 mod highlight;
 mod inline;
 pub mod numbering;
@@ -46,6 +47,16 @@ pub struct Options {
     pub toc: bool,
     pub strict: bool,
     pub portable: bool,
+    pub embed_fonts: Option<bool>,
+    pub font_dirs: Vec<PathBuf>,
+}
+
+impl Options {
+    pub(crate) fn configure(&self, cfg: &mut Config) {
+        cfg.toc.enabled |= self.toc;
+        cfg.font.embed = self.embed_fonts.unwrap_or(cfg.font.embed);
+        cfg.font.paths.clone_from(&self.font_dirs);
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -78,7 +89,7 @@ pub fn run(options: &Options, diag: &mut Diagnostics) -> Result<Summary> {
 
     let config_path = options.config.clone().or_else(|| Config::discover(dir));
     let mut cfg = config_path.as_deref().map(Config::load).transpose()?.unwrap_or_default();
-    cfg.toc.enabled |= options.toc;
+    options.configure(&mut cfg);
 
     let source = fs::read(&input).map_err(|e| Error::at(&input, e))?;
     let source = String::from_utf8(source)
@@ -87,7 +98,9 @@ pub fn run(options: &Options, diag: &mut Diagnostics) -> Result<Summary> {
 
     let (atomic, file) = AtomicFile::create(&output, options.force)?;
     let writer = BufWriter::with_capacity(256 * 1024, file);
-    let (writer, pictures) = convert(strip_bom(&source), dir, cfg, modified, writer, diag)?;
+    let extras = Extras { links: LinkBase::for_output(&output)?, ..Default::default() };
+    let (writer, pictures) =
+        convert_inner(strip_bom(&source), dir, cfg, modified, writer, diag, None, &extras)?;
     if options.strict && !diag.is_empty() {
         return Err(Error::failed("--strict: there were warnings, nothing was written"));
     }
@@ -109,9 +122,40 @@ pub fn convert<W: Write + std::io::Seek>(
     convert_inner(source, base_dir, cfg, modified, w, diag, None, &Extras::default())
 }
 
+/// External files are relative to the document location. A portable build
+/// renders from a temporary archive; its paths must never reach the reader.
+#[derive(Debug, Default, Clone)]
+pub struct LinkBase {
+    pub dir: Option<PathBuf>,
+    pub originals: std::collections::HashMap<PathBuf, PathBuf>,
+}
+
+impl LinkBase {
+    pub(crate) fn for_output(output: &Path) -> Result<Self> {
+        let dir = output.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        Ok(Self { dir: Some(canonical(dir).map_err(|e| Error::at(dir, e))?), ..Default::default() })
+    }
+
+    pub(super) fn target(&self, file: &Path) -> Option<String> {
+        let dir = self.dir.as_ref()?;
+        let file = if self.originals.is_empty() { file } else { self.originals.get(file)? };
+        let common = dir.ancestors().find(|base| file.starts_with(base))?;
+        let up = "../".repeat(dir.strip_prefix(common).ok()?.components().count());
+        let tail = file
+            .strip_prefix(common)
+            .ok()?
+            .components()
+            .map(|s| s.as_os_str().to_str().map(crate::assets::link_escape))
+            .collect::<Option<Vec<_>>>()?
+            .join("/");
+        Some(format!("{up}{tail}"))
+    }
+}
+
 /// What a project build adds around the converted Markdown.
 #[derive(Debug, Clone, Default)]
 pub struct Extras {
+    pub links: LinkBase,
     /// Block-level XML before the first block (a cover or title page).
     pub prelude: String,
     /// Additional `<w:style>` elements for `styles.xml`.
@@ -160,8 +204,18 @@ pub(crate) fn convert_mapped<W: Write + std::io::Seek>(
     diag: &mut Diagnostics,
     groups: &mut Vec<SourceGroup>,
     notes: &mut Vec<String>,
+    links: LinkBase,
 ) -> Result<(W, usize)> {
-    convert_inner(source, base_dir, cfg, modified, w, diag, Some((groups, notes)), &Extras::default())
+    convert_inner(
+        source,
+        base_dir,
+        cfg,
+        modified,
+        w,
+        diag,
+        Some((groups, notes)),
+        &Extras { links, ..Default::default() },
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -199,10 +253,17 @@ fn convert_inner<W: Write + std::io::Seek>(
             modified,
         };
     let resolver = Resolver::new(base_dir, front.root_url.as_deref());
-    let env =
-        body::Env { cfg: &cfg, outline: &outline, source: &normalized, resolver: &resolver, info: &info };
+    let env = body::Env {
+        links: &extras.links,
+        cfg: &cfg,
+        outline: &outline,
+        source: &normalized,
+        resolver: &resolver,
+        info: &info,
+    };
 
-    let mut package = package::Package::begin(w, modified)?;
+    let embedded = fonts::resolve(&cfg.font)?;
+    let mut package = package::Package::begin_with_fonts(w, modified, !embedded.is_empty())?;
     let mut body = body::Body::new(env, diag);
     let mut out = String::with_capacity(CHUNK * 2);
     out.push_str(&extras.prelude);
@@ -285,7 +346,8 @@ fn convert_inner<W: Write + std::io::Seek>(
         },
         styles: with_styles(styles::styles_xml(&cfg), &extras.styles),
         settings: styles::settings_xml(&cfg, parts.has_toc),
-        font_table: styles::font_table_xml(&cfg),
+        font_table: styles::font_table_with_fonts(&cfg, &embedded),
+        embedded,
         numbering: parts.numbering.xml(&cfg),
         header: page::header_xml(&cfg, &info),
         footer: page::footer_xml(&cfg, &info),

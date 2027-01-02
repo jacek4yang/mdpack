@@ -143,7 +143,7 @@ fn insert_delete_and_reorder() {
 }
 
 #[test]
-fn footnoted_edit_and_refused_diagram_edit() {
+fn footnoted_edit() {
     let t = tempfile::tempdir().unwrap();
     let p = t.path();
     snapshot(p, "# Title\n\nNote[^a].\n\n[^a]: Old.\n");
@@ -154,6 +154,13 @@ fn footnoted_edit_and_refused_diagram_edit() {
         "# Title\n\nChanged[^a].\n\n[^a]: Old.\n"
     );
     ok(cli(p, &["unpack", "changed.docx", "--original", "-o", "original"]));
+}
+
+#[cfg(feature = "diagrams")]
+#[test]
+fn refused_diagram_edit() {
+    let t = tempfile::tempdir().unwrap();
+    let p = t.path();
     // A rendered diagram cannot be turned back into its source: refused, nothing written.
     let p = &p.join("diagram");
     fs::create_dir(p).unwrap();

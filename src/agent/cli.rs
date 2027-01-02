@@ -35,6 +35,7 @@ pub struct Args {
 
 /// Options that take a value.
 const VALUED: &[&str] = &[
+    "font-dir",
     "emit",
     "out-dir",
     "mode",
@@ -189,11 +190,11 @@ const OPTIONS: &[(&str, &str)] = &[
     ),
     (
         "check",
-        "Arguments:\n    DIR               project directory with mdpack.toml (default .)\nOptions:\n    --final | --draft | --mode final|draft   final turns placeholders into errors\n    --no-layout       skip the PDF layout pass (faster, fewer checks)\n    --out-dir DIR     where build outputs would go (default DIR/out)\n\n",
+        "Arguments:\n    DIR               project directory with mdpack.toml (default .)\nOptions:\n    --final | --draft | --mode final|draft   final turns placeholders into errors\n    --no-layout       skip the PDF layout pass (faster, fewer checks)\n    --embed-fonts     check editable DOCX font availability\n    --font-dir PATH   additional font directory or ZIP (repeatable)\n    --out-dir DIR     where build outputs would go (default DIR/out)\n\n",
     ),
     (
         "build",
-        "Arguments:\n    DIR               project directory with mdpack.toml (default .)\nOptions:\n    --emit docx,pdf   formats to write (default both)\n    --final | --draft | --mode final|draft\n    --out-dir DIR     default DIR/out; a placement map and build.json go to OUT/.mdpack\n\n",
+        "Arguments:\n    DIR               project directory with mdpack.toml (default .)\nOptions:\n    --emit docx,pdf   formats to write (default both)\n    --embed-fonts | --no-embed-fonts   embed editable DOCX fonts or override font.embed\n    --font-dir PATH   additional font directory or ZIP (repeatable)\n    --final | --draft | --mode final|draft\n    --out-dir DIR     default DIR/out; a placement map and build.json go to OUT/.mdpack\n\n",
     ),
     (
         "preview",
@@ -457,7 +458,7 @@ fn project_dir(a: &Args) -> Result<PathBuf, Failure> {
 }
 
 fn check(a: &Args) -> Res {
-    a.known(&["mode", "final", "draft", "out-dir", "no-layout"])?;
+    a.known(&["mode", "final", "draft", "out-dir", "no-layout", "embed-fonts", "font-dir"])?;
     let dir = project_dir(a)?;
     let prep = build::prepare(&dir, mode(a)?)?;
     let mut diagnostics = prep.diagnostics.clone();
@@ -469,11 +470,28 @@ fn check(a: &Args) -> Res {
         "references": prep.resolved.references.len(),
         "citations": prep.resolved.citations.len(),
     });
+    let mut cfg = prep.config();
+    cfg.font.embed |= a.flag("embed-fonts");
+    cfg.font.paths.splice(..0, a.all("font-dir").into_iter().map(PathBuf::from));
+    if cfg.font.embed {
+        match crate::docx::fonts::resolve(&cfg.font) {
+            Ok(fonts) => {
+                data["docx_fonts"] = json!(
+                    fonts
+                        .iter()
+                        .map(|f| json!({
+                            "family":f.family, "style": f.style, "bytes":f.bytes.len()
+                        }))
+                        .collect::<Vec<_>>()
+                )
+            }
+            Err(e) => diagnostics.push(Diagnostic::error("font.embed", e.to_string())),
+        }
+    }
     #[allow(unused_mut)]
     let mut placement: Option<Value> = None;
     #[cfg(feature = "pdf")]
     if !a.flag("no-layout") {
-        let cfg = prep.config();
         match crate::pdf::render(&prep, &cfg) {
             Ok(r) => {
                 data["layout"] = json!({"pages": r.pages, "measured_by": crate::pdf::ENGINE});
@@ -498,10 +516,17 @@ fn check(a: &Args) -> Res {
 }
 
 fn build_cmd(a: &Args) -> Res {
-    a.known(&["emit", "out-dir", "mode", "final", "draft"])?;
+    a.known(&["emit", "out-dir", "mode", "final", "draft", "embed-fonts", "no-embed-fonts", "font-dir"])?;
     let dir = project_dir(a)?;
     let mut options =
         build::Options { out_dir: a.get("out-dir").map(PathBuf::from), mode: mode(a)?, ..Default::default() };
+    options.embed_fonts = match (a.flag("embed-fonts"), a.flag("no-embed-fonts")) {
+        (true, true) => return Err(Failure::Usage("choose one font embedding mode".into())),
+        (true, false) => Some(true),
+        (false, true) => Some(false),
+        _ => None,
+    };
+    options.font_dirs = a.all("font-dir").into_iter().map(PathBuf::from).collect();
     if let Some(e) = a.get("emit") {
         options.emit = e
             .split(',')

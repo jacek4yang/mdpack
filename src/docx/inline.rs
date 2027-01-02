@@ -306,6 +306,16 @@ impl Body<'_> {
 
     fn link_target(&mut self, dest: &str) -> String {
         match self.env.resolver.resolve(dest, dest) {
+            Target::File { path, suffix }
+                if self.env.links.dir.is_some()
+                    && !dest.starts_with("file:")
+                    && !std::path::Path::new(dest).is_absolute() =>
+            {
+                if let Some(rel) = self.env.links.target(&path) {
+                    return uri(&(rel + &suffix));
+                }
+                self.warn(format!("cannot make a relative file link from the output directory: {dest}"));
+            }
             Target::Missing => {
                 self.warn(format!("linked file not found: {dest}"));
             }

@@ -54,6 +54,8 @@ impl Format {
 #[derive(Debug, Clone)]
 pub struct Options {
     pub emit: Vec<Format>,
+    pub embed_fonts: Option<bool>,
+    pub font_dirs: Vec<PathBuf>,
     pub out_dir: Option<PathBuf>,
     /// Overrides `[project].mode`.
     pub mode: Option<Mode>,
@@ -61,7 +63,13 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Self { emit: vec![Format::Docx, Format::Pdf], out_dir: None, mode: None }
+        Self {
+            emit: vec![Format::Docx, Format::Pdf],
+            out_dir: None,
+            mode: None,
+            embed_fonts: None,
+            font_dirs: Vec::new(),
+        }
     }
 }
 
@@ -264,6 +272,9 @@ impl Prepared {
     /// The configuration the writers use, with the template's front matter applied.
     pub fn config(&self) -> crate::config::Config {
         let mut cfg = self.project.config.clone();
+        let settings = &self.project.settings;
+        cfg.font.paths = settings.fonts.iter().map(|d| self.project.dir.join(d)).collect();
+        cfg.font.project_only = settings.font_profile.as_deref() == Some("portable");
         if self.front.iter().any(|f| matches!(f, FrontItem::Toc)) {
             cfg.toc.enabled = true;
         }
@@ -344,7 +355,9 @@ pub fn build(dir: &Path, options: &Options) -> Result<(Value, Vec<Diagnostic>, b
         Diagnostic::error("build.out_dir", format!("cannot create {}: {e}", out_dir.display()))
     })?;
     let name = prep.project.output_name();
-    let cfg = prep.config();
+    let mut cfg = prep.config();
+    cfg.font.embed = options.embed_fonts.unwrap_or(cfg.font.embed);
+    cfg.font.paths.splice(..0, options.font_dirs.iter().cloned());
     let mut outputs = Vec::new();
     let mut source_map = Vec::new();
     let mut timings = BTreeMap::new();
@@ -356,7 +369,9 @@ pub fn build(dir: &Path, options: &Options) -> Result<(Value, Vec<Diagnostic>, b
             Format::Docx => {
                 let mut groups = Vec::new();
                 let mut diag = Diagnostics::default();
-                let extras = prep.extras(&cfg);
+                let mut extras = prep.extras(&cfg);
+                extras.links = docx::LinkBase::for_output(&path)
+                    .map_err(|e| Diagnostic::error("build.out_dir", e.to_string()))?;
                 let tmp = tempfile::NamedTempFile::new_in(&out_dir)
                     .map_err(|e| Diagnostic::error("build.write", format!("{}: {e}", out_dir.display())))?;
                 let result = docx::convert_project(

@@ -95,6 +95,13 @@ pub struct Fonts {
     pub latin: String,
     pub mono: String,
     pub math: String,
+    /// Embed entire faces in editable DOCX files, only when requested.
+    pub embed: bool,
+    /// Resolved by the caller, never accepted from a portable source snapshot.
+    #[serde(skip)]
+    pub paths: Vec<PathBuf>,
+    #[serde(skip)]
+    pub project_only: bool,
 }
 
 /// A font size in points; accepts a number or a Chinese size name such as `"小四"`.
@@ -421,6 +428,9 @@ impl Default for Fonts {
             latin: "Times New Roman".into(),
             mono: "Consolas".into(),
             math: "Cambria Math".into(),
+            embed: false,
+            paths: Vec::new(),
+            project_only: false,
         }
     }
 }
@@ -540,8 +550,7 @@ impl Config {
         Self::parse(&text).map_err(|e| Error::at(path, e))
     }
 
-    /// `mdpack.toml` next to the document, else the user-wide configuration.
-    pub fn discover(md_dir: &Path) -> Option<PathBuf> {
+    pub(crate) fn user_dir() -> Option<PathBuf> {
         let user = if cfg!(windows) {
             std::env::var_os("APPDATA").map(PathBuf::from)
         } else {
@@ -550,7 +559,12 @@ impl Config {
                 .filter(|p| p.is_absolute())
                 .or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(".config")))
         };
-        [Some(md_dir.join("mdpack.toml")), user.map(|u| u.join("mdpack").join("config.toml"))]
+        user.map(|u| u.join("mdpack"))
+    }
+
+    /// `mdpack.toml` next to the document, else the user-wide configuration.
+    pub fn discover(md_dir: &Path) -> Option<PathBuf> {
+        [Some(md_dir.join("mdpack.toml")), Self::user_dir().map(|u| u.join("config.toml"))]
             .into_iter()
             .flatten()
             .find(|p| p.is_file())

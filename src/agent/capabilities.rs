@@ -84,6 +84,7 @@ pub fn report() -> Value {
             "input": ["markdown (CommonMark + GFM, Typora extensions)", "mdpack project (mdpack.toml)", "docx (recovery, query, patch)", "bibtex"],
             "output": {
                 "docx": true,
+                "docx_font_embedding": true,
                 "pdf": pdf,
                 "png_preview": pdf,
                 "placement_map": pdf,

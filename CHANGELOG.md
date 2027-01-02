@@ -1,21 +1,13 @@
 # Changelog
 
-## 1.1.0
+## 1.2.0
 
-- Portable Markdown archives with deduplicated local assets and rewritten paths.
-- Editable DOCX with academic layout, Chinese/Latin typography, native headings, tables,
-  code blocks, captions, footnotes, equations and images.
-- Configurable Typora highlight, superscript, subscript, emoji and loose inline math;
-  inline notes and CJK headings without a space.
-- Display equation numbering and forward references; common opt-in physics macros.
-- Improved three-line table padding and page-break behavior, small styles for narrow
-  columns in wide tables.
-- Native Mermaid, flow and sequence rendering with a source fallback on errors.
-
-See the README for limitations, supported formats and reproducible build instructions.
-
-## 1.2.0-dev (development branch)
-
+- Optional editable DOCX font embedding for single files, portable documents and project builds.
+  Use `--embed-fonts` or `[font] embed = true`. Local directories and ZIPs work offline.
+  Windows fonts are not distributed. See [font setup](https://github.com/jacek4yang/mdpack/blob/v1.2.0/docs/fonts.md).
+- Local file links follow the DOCX output directory. Linked attachments must still be shared separately
+  for a reader to open them directly. Pictures remain embedded.
+- Word and WPS desktop edit-and-save compatibility has not been verified.
 - Portable DOCX that embeds the Markdown project, its assets and configuration, restoring it byte for byte when the
   document is unedited.
 - Source-aware reconciliation of edited portable DOCX: blocks are matched by content, edits are patched into the
@@ -34,7 +26,7 @@ See the README for limitations, supported formats and reproducible build instruc
 - Formulas with an unmatched bracket such as `[a,b)` are written so that LibreOffice keeps them.
 - Verified with LibreOffice 24.2 edit-and-save cycles on a long Chinese thesis; Word and WPS round trips not yet tested.
 
-## Agent-first projects (branch dev/agent-first, on top of 1.2.0-dev)
+### Projects, PDF and editing
 
 - Projects (`mdpack.toml`) with `init`, `check`, `build`, `preview` and `explain`: several Markdown files, a template,
   BibTeX references in GB/T 7714-2015 order, one numbering for figures, tables, equations and sections shared by the
@@ -57,3 +49,17 @@ See the README for limitations, supported formats and reproducible build instruc
 - A Rust acceptance suite (`cargo test --release --locked --test acceptance`) and a checked-in agent repair example.
 - Unchanged: `pack`, `docx`, `--portable`, `unpack` and its options, `inspect --json`, `strip`, exit codes and
   every package format written before.
+
+## 1.1.0
+
+- Portable Markdown archives with deduplicated local assets and rewritten paths.
+- Editable DOCX with academic layout, Chinese/Latin typography, native headings, tables,
+  code blocks, captions, footnotes, equations and images.
+- Configurable Typora highlight, superscript, subscript, emoji and loose inline math;
+  inline notes and CJK headings without a space.
+- Display equation numbering and forward references; common opt-in physics macros.
+- Improved three-line table padding and page-break behavior, small styles for narrow
+  columns in wide tables.
+- Native Mermaid, flow and sequence rendering with a source fallback on errors.
+
+See the README for limitations, supported formats and reproducible build instructions.

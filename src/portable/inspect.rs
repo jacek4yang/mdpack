@@ -48,6 +48,7 @@ pub struct Content {
     pub tables: usize,
     pub merged_cells: usize,
     pub pictures: usize,
+    pub embedded_font_parts: usize,
     pub equations: usize,
     pub footnotes: usize,
     pub endnotes: usize,
@@ -128,6 +129,11 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
     )
     .map_err(|e| Error::failed(format!("{W}: {e}")))?;
     let mut content = scan(&doc);
+    content.embedded_font_parts = zip
+        .file_names()
+        .filter_map(|n| n.ok())
+        .filter(|n| n.starts_with("word/fonts/") && n.to_ascii_lowercase().ends_with(".odttf"))
+        .count();
     let count_in = |zip: &mut ZipArchive<File>, part: &str, tag: &str| -> usize {
         let Ok(xml) = read_text(zip, part, super::LIMIT) else { return 0 };
         let Ok(d) = roxmltree::Document::parse(&xml) else { return 0 };
@@ -395,6 +401,7 @@ impl Inspection {
             c.paragraphs, c.headings, c.tables, c.pictures, c.equations, c.footnotes
         );
         let extra: Vec<String> = [
+            (c.embedded_font_parts, "embedded font parts"),
             (c.comments, "comments"),
             (c.tracked_changes, "tracked changes"),
             (c.merged_cells, "merged cells"),

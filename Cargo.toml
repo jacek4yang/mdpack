@@ -1,6 +1,6 @@
 [package]
 name = "mdpack"
-version = "1.2.0-dev"
+version = "1.2.0"
 edition = "2024"
 repository = "https://github.com/jacek4yang/mdpack"
 readme = "README.md"
@@ -13,7 +13,7 @@ exclude = ["samples/", "wip/", "dev/"]
 [features]
 default = ["diagrams", "pdf"]
 # Typeset PDF, page previews and placement maps in-process (Typst engine).
-pdf = ["dep:ttf-parser", "dep:typst", "dep:typst-layout", "dep:typst-pdf", "dep:typst-render", "dep:typst-kit"]
+pdf = ["dep:typst", "dep:typst-layout", "dep:typst-pdf", "dep:typst-render", "dep:typst-kit"]
 # Draw SVG images; Word needs help with them and WPS Office shows none.
 svg = ["dep:resvg", "dep:skrifa"]
 # Draw Mermaid, flowchart.js and js-sequence-diagrams blocks.
@@ -44,7 +44,8 @@ typst = { version = "0.15.1", optional = true }
 typst-layout = { version = "0.15.1", optional = true }
 typst-pdf = { version = "0.15.1", optional = true }
 typst-render = { version = "0.15.1", optional = true }
-ttf-parser = { version = "0.25.1", optional = true, default-features = false, features = ["std", "opentype-layout"] }
+fontdb = { version = "0.23.0", default-features = false, features = ["fontconfig"] }
+ttf-parser = { version = "0.25.1", default-features = false, features = ["std", "opentype-layout"] }
 typst-kit = { version = "0.15.1", optional = true, default-features = false, features = ["scan-fonts", "embedded-fonts"] }
 
 

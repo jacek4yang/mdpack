@@ -26,6 +26,7 @@ use crate::math::{MathContext, MathOutput};
 /// Everything the body reads but does not change.
 #[derive(Debug, Clone, Copy)]
 pub struct Env<'a> {
+    pub links: &'a super::LinkBase,
     pub cfg: &'a Config,
     pub outline: &'a Outline,
     pub source: &'a Normalized<'a>,

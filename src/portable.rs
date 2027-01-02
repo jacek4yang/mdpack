@@ -259,12 +259,12 @@ pub fn create(options: &docx::Options, diag: &mut Diagnostics) -> Result<docx::S
         None => DEFAULT_TOML.to_owned(),
     };
     let mut cfg = config_path.as_deref().map(Config::load).transpose()?.unwrap_or_default();
-    cfg.toc.enabled |= options.toc;
+    options.configure(&mut cfg);
     let temp = tempfile::tempdir()?;
     let archive_path = temp.path().join("source.zip");
     // Use the same collector as the standalone pack command. Strict local
     // references make the embedded snapshot a self-contained project.
-    pack::run(
+    let packed = pack::run(
         &pack::Options {
             input: input.clone(),
             output: Some(archive_path.clone()),
@@ -284,6 +284,11 @@ pub fn create(options: &docx::Options, diag: &mut Diagnostics) -> Result<docx::S
     let bom = source.len() - source_no_bom.len();
     let mut groups = Vec::new();
     let mut notes = Vec::new();
+    let mut links = docx::LinkBase::for_output(&output)?;
+    links.originals.insert(canonical(&md)?, input.clone());
+    for (original, name) in packed.files {
+        links.originals.entry(canonical(&project.join(name))?).or_insert(original);
+    }
     let (doc, pictures) = docx::convert_mapped(
         source_no_bom,
         &project,
@@ -293,6 +298,7 @@ pub fn create(options: &docx::Options, diag: &mut Diagnostics) -> Result<docx::S
         diag,
         &mut groups,
         &mut notes,
+        links,
     )?;
     for group in &mut groups {
         group.start += bom;

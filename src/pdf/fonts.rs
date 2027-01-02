@@ -7,8 +7,6 @@
 //! choice is recorded; a substitute is never reported as the family it stands
 //! in for, and the `strict` profile refuses to build with one.
 
-use std::path::PathBuf;
-
 use serde::Serialize;
 use typst::text::{Font, FontBook};
 use typst::utils::LazyHash;
@@ -164,13 +162,14 @@ impl std::fmt::Debug for Store {
 }
 
 impl Store {
-    pub fn new(profile: Profile, dirs: &[PathBuf]) -> Self {
+    pub fn new(profile: Profile, local: Vec<Vec<u8>>) -> Self {
         let mut store = FontStore::new();
         let mut sources = std::collections::HashMap::new();
-        for dir in dirs {
-            for (path, info) in typst_kit::fonts::scan(dir) {
+        for data in local {
+            for font in Font::iter(typst::foundations::Bytes::new(data)) {
+                let info = font.info().clone();
                 sources.entry(info.family.to_lowercase()).or_insert("project");
-                store.push((path, info));
+                store.push((font, info));
             }
         }
         if profile != Profile::Portable {
@@ -222,9 +221,10 @@ impl Store {
 
     fn choose(&self, role: &str, requested: &str) -> Choice {
         let mut tried = Vec::new();
-        if self.has(requested) {
-            let used = self.canonical(requested);
-            let source = self.sources[&requested.to_lowercase()].to_owned();
+        let exact = if self.has(requested) { requested } else { crate::fonts::alias(requested) };
+        if self.has(exact) {
+            let used = self.canonical(exact);
+            let source = self.sources[&exact.to_lowercase()].to_owned();
             return Choice {
                 role: role.into(),
                 requested: requested.into(),

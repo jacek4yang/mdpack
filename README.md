@@ -33,7 +33,7 @@ cargo build --release          # target/release/mdpack
 cargo install --path .         # or install it
 ```
 
-The default features `diagrams` and `svg` account for most of the compile time. `--no-default-features` leaves both out:
+The default features are `diagrams` (including SVG) and `pdf`. `--no-default-features` omits the PDF engine and diagrams:
 diagrams then stay source code and SVG images appear as a visible placeholder, each with a warning.
 
 ## mdpack pack
@@ -126,9 +126,10 @@ prints every setting with its default. Keep the lines you want to change. The fi
 
 ### Fonts
 
-The document names fonts, it does not embed them. 宋体, 黑体, 楷体, Times New Roman, Consolas and Cambria Math come
-with Windows; Microsoft Office for Mac brings its own copies. LibreOffice and WPS on Linux substitute what
-is missing, so line breaks may differ there.
+By default DOCX names the fonts. To embed the six configured families in the Word file,
+use `mdpack docx report.md --embed-fonts`. Use `--portable` as well only when the recipient
+should receive the source project. See [local fonts and ZIP setup](docs/fonts.md).
+The public executable does not include Windows fonts. Word and WPS pagination still needs review.
 
 ## Limits
 
@@ -209,7 +210,7 @@ cargo bench           # `cargo bench -- 50` for 50 MB inputs
 * **Templates:** `report` (any technical or design report), `xidian-cyber-survey` (the individual cybersecurity survey,
   one-page cover, recording plan, counts) and `xidian-graduate` (thesis structure, marked unverified). Templates are
   declarative TOML; they run no code.
-* **PDF:** typeset in-process with Typst. Fonts come from the system and from directories the project declares
+* **PDF:** typeset in-process with Typst. Fonts come from the system, per-user font directory, and project directories or ZIPs
   (`project.fonts`); `project.font_profile = "portable"` uses only bundled and declared fonts and `"strict"` fails on any
   substitution, which is otherwise reported.
   `out/.mdpack/<name>.placement.json` gives the page and box of every labelled element.
