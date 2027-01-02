@@ -1,6 +1,8 @@
 name: Build and publish mdpack
 
 on:
+  push:
+    branches: [main, 'release/**']
   workflow_dispatch:
     inputs:
       publish:
@@ -13,6 +15,7 @@ permissions:
 
 jobs:
   build:
+    if: github.event_name == 'workflow_dispatch' || (startsWith(github.ref, 'refs/heads/release/') && startsWith(github.event.head_commit.message, 'Release mdpack v'))
     strategy:
       fail-fast: false
       matrix:
@@ -29,6 +32,8 @@ jobs:
       - name: Install Rust
         run: rustup toolchain install 1.95.0 --profile minimal
       - name: Test
+        env:
+          CARGO_PROFILE_TEST_DEBUG: '0'
         run: cargo +1.95.0 test --locked
       - name: Build
         run: cargo +1.95.0 build --locked --release
@@ -62,18 +67,50 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # A fast-forward to main may promote only a successful build of the same
+  # commit on release/vVERSION. Other commits require a manual dispatch.
   publish:
-    if: inputs.publish && github.ref == 'refs/heads/main'
+    if: |
+      always() && github.ref == 'refs/heads/main' &&
+      ((inputs.publish && needs.build.result == 'success') ||
+       (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Release mdpack v')))
     needs: build
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
+      - name: Locate the verified release build
+        id: source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')
+          run="$GITHUB_RUN_ID"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            [[ "$MESSAGE" == "Release mdpack v$version" ]]
+            run=$(gh run list --workflow release.yml --branch "release/v$version" --event push \
+                    --commit "$GITHUB_SHA" --status success --json databaseId --jq '.[0].databaseId // empty')
+            [[ "$run" =~ ^[0-9]+$ ]]
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
           path: dist
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.source.outputs.run }}
+          pattern: mdpack-*
           merge-multiple: true
+      - name: Verify all three archives
+        run: |
+          cd dist
+          for name in mdpack-linux-x86_64.tar.gz mdpack-macos-arm64.tar.gz mdpack-windows-x86_64.zip; do
+            sha256sum -c "$name.sha256"
+          done
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
