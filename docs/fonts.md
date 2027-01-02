@@ -72,6 +72,10 @@ directory and installed fonts. Supply one version of each family. ZIP files
 are read in memory. The local scan is limited to 4,096 entries, 96 MiB per
 font and 384 MiB in total. Keep only font packs in this directory.
 
+Diagrams and SVG text also look for glyphs in the user font directory and
+`MDPACK_FONT_DIR` before using the host's font collection. Diagram labels
+are drawn as outlines. They do not add embedded Word font parts.
+
 ## Projects
 
 Set `embed = true` in `[font]` in the project manifest or use the CLI.

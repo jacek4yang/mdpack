@@ -32,7 +32,7 @@ pub(super) fn draw(data: &[u8], base: Option<&Path>) -> Result<Drawing> {
     let options = usvg::Options { resources_dir: base.map(Path::to_owned), ..usvg::Options::default() };
     let mut resolvers = usvg::Resolvers::default();
     if data.starts_with(&[0x1F, 0x8B]) || data.windows(5).any(|w| w == b"<text") {
-        resolvers.font = &*FONTS;
+        resolvers.font = FONTS.as_ref().map_err(Clone::clone)?;
     }
     let tree =
         usvg::Tree::from_data(data, &options, &resolvers).map_err(|e| format!("cannot read SVG: {e}"))?;
@@ -57,17 +57,22 @@ pub(super) fn draw(data: &[u8], base: Option<&Path>) -> Result<Drawing> {
 
 /// Parses SVG with the same fonts as [`draw`], for measuring what it shows.
 pub(crate) fn tree(data: &[u8]) -> Result<usvg::Tree> {
-    let resolvers = usvg::Resolvers { font: &*FONTS, ..usvg::Resolvers::default() };
+    let resolvers =
+        usvg::Resolvers { font: FONTS.as_ref().map_err(Clone::clone)?, ..usvg::Resolvers::default() };
     usvg::Tree::from_data(data, &usvg::Options::default(), &resolvers)
         .map_err(|e| format!("cannot read SVG: {e}"))
 }
 
-/// The system fonts, indexed when the first text needs them.
-static FONTS: LazyLock<Fonts> = LazyLock::new(|| {
+/// Draw and measure with the same per-user font kit, including on machines
+/// without installed CJK fonts. Only SVGs with text need the font index.
+static FONTS: LazyLock<Result<Fonts>> = LazyLock::new(|| {
     let mut db = Database::new();
+    for data in crate::fonts::local(&crate::config::Fonts::default()).map_err(|e| e.to_string())? {
+        db.load_font_data(data);
+    }
     db.load_system_fonts();
     let ids = db.faces().map(|f| f.id).collect();
-    Fonts { db, ids }
+    Ok(Fonts { db, ids })
 });
 
 /// Families tried for Chinese text before any other font that has the glyph.
